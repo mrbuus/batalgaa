@@ -4,6 +4,7 @@
 The tests hold the verified checker to it, and the benchmark compares the two. It was written from the description of
 the format, with sets of literals, and shares no code with the verified one. Its verdicts have the same names.
 """
+
 import sys
 
 

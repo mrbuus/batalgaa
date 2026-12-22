@@ -1,3 +1,11 @@
+-- The proof that the checker is sound. The theorem is `check_sound`, at the end.
+--
+-- The argument in short. A state of the unit propagation is two numbers, yea and nay: the variables known to be true
+-- and to be false. `Agrees` says that an assignment fits them, and every step of `propagate` keeps that true as long
+-- as the assignment satisfies the store. So a conflict means that no such assignment exists, and a clause added by
+-- hints alone holds wherever the store does. For a clause added by the RAT rule the assignment may have to change: `flip`
+-- makes the pivot true, and `rat_sound` shows that the rest of the store survives that. So "some assignment satisfies
+-- the store" is kept by every step, and the empty clause ends it.
 from Prim.Native.Nat use
     bit_and, bit_or, bit_xor, log2, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from batalgaa.Checker use

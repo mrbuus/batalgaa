@@ -4,6 +4,7 @@
 This wrapper decides nothing. It copies both files, character by character, into an AnTT module that states
 `unsat : UnsatText cnf`, and AnTT's kernel accepts that module or refuses it.
 """
+
 import argparse
 import json
 import os
@@ -65,8 +66,12 @@ REASONS = {
 
 def quote(text):
     """An AnTT text literal, whose escapes are those of Rust."""
-    escape = lambda m: {"\n": "\\n", '"': '\\"', "\\": "\\\\"}.get(m[0]) or f"\\u{{{ord(m[0]):x}}}"
-    return '"' + re.sub(r'[\x00-\x1f"\\\x7f-\U0010ffff]', escape, text) + '"'
+    escape = {"\n": "\\n", '"': '\\"', "\\": "\\\\"}
+    return (
+        '"'
+        + re.sub(r'[\x00-\x1f"\\\x7f-\U0010ffff]', lambda m: escape.get(m[0]) or f"\\u{{{ord(m[0]):x}}}", text)
+        + '"'
+    )
 
 
 def find_antt():
@@ -92,23 +97,37 @@ def write_module(folder, template, cnf, proof):
     return module
 
 
-def run_antt(command, module, memory, *names):
-    limits = ["--no-cache", "--step-limit", STEPS, "--memory-limit", memory]
-    return subprocess.run([find_antt(), command, *limits, str(module), *names], capture_output=True, text=True)
+def run_antt(command, module, memory, *names, cache=None):
+    """Runs AnTT with no cache, or with one of its own, which has to be empty."""
+    limits = ["--step-limit", STEPS, "--memory-limit", memory] + ([] if cache else ["--no-cache"])
+    env = {**os.environ, "ANTT_CACHE_DIR": str(cache)} if cache else None
+    return subprocess.run([find_antt(), command, *limits, str(module), *names], capture_output=True, text=True, env=env)
 
 
-def check(cnf, proof, memory="4GiB", folder=None, explain=True):
+def recheck(cache, memory):
+    """Whether AnTT's other kernel, which is itself verified, accepts all that the first one has accepted."""
+    core = Path(find_antt()).with_name("antt-core")
+    options = ["--allow-native-ext", "nat,char,string", "--step-limit", STEPS, "--memory-limit", memory]
+    run = subprocess.run([core, *options, "--show", "certificate.unsat", cache], capture_output=True, text=True)
+    lines = run.stdout.splitlines()
+    return run.returncode == 0 and lines[-1:] == ["passed"] and lines[-2].endswith("axioms: none")
+
+
+def check(cnf, proof, memory="4GiB", folder=None, both=False):
     """The exit status, and a line that says why."""
     with tempfile.TemporaryDirectory(prefix="batalgaa-") as scratch:
-        run = run_antt("check", write_module(Path(folder or scratch), CERTIFICATE, cnf, proof), memory)
+        # A check of a whole folder leaves what antt-core reads. For one kernel a check of the file is enough.
+        cache = Path(scratch) / "cache" if both else None
+        module = write_module(Path(folder or scratch, "" if folder else "certificate"), CERTIFICATE, cnf, proof)
+        run = run_antt("check", module.parent if both else module, memory, cache=cache)
         if run.returncode == 0:
+            if both and not recheck(cache, memory):
+                return UNDECIDED, "s UNDECIDED: AnTT's first kernel accepts the certificate, and antt-core does not"
             return VERIFIED, "s VERIFIED UNSATISFIABLE"
         if run.returncode == 3:
             return UNDECIDED, f"s UNDECIDED: AnTT met a limit (memory for the check: {memory})"
         if run.returncode != 1:
             return UNDECIDED, f"s UNDECIDED: AnTT failed with status {run.returncode}\n{run.stdout}{run.stderr}"
-        if not explain:
-            return REJECTED, "s NOT VERIFIED"
         run = run_antt("nf", write_module(Path(scratch) / "why", QUESTION, cnf, proof), memory, "answer")
         verdict = (run.stdout.strip().splitlines() or ["unknown"])[-1].replace("batalgaa.Checker.", "")
         if verdict == "verified" or run.returncode:
@@ -126,6 +145,7 @@ def main():
     parser.add_argument("formula", help="a DIMACS CNF file")
     parser.add_argument("proof", help="an LRAT proof in text form, as `cadical --lrat --no-binary` writes it")
     parser.add_argument("--memory", default="4GiB", metavar="SIZE", help="what the check may take (default: 4GiB)")
+    parser.add_argument("--both-kernels", action="store_true", help="have AnTT's verified kernel check it all again")
     parser.add_argument("--keep", metavar="DIR", help="write the certificate, an AnTT project, into this folder")
     args = parser.parse_args()
     try:
@@ -133,7 +153,7 @@ def main():
     except (OSError, UnicodeDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return USAGE
-    status, line = check(cnf, proof, args.memory, args.keep)
+    status, line = check(cnf, proof, args.memory, args.keep, args.both_kernels)
     print(line)
     return status
 

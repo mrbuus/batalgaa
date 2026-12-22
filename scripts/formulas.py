@@ -1,4 +1,5 @@
 """Formulas for the tests and the benchmark, written as DIMACS text. Everything is fixed by its arguments."""
+
 import random
 
 
@@ -11,19 +12,17 @@ def dimacs(clauses, variables=None):
 
 def random_3sat(variables, clauses, seed):
     rng = random.Random(seed)
-    return [
-        [v if rng.random() < 0.5 else -v for v in rng.sample(range(1, variables + 1), 3)]
-        for _ in range(clauses)
-    ]
+    return [[v if rng.random() < 0.5 else -v for v in rng.sample(range(1, variables + 1), 3)] for _ in range(clauses)]
 
 
 def pigeonhole(holes):
     """holes + 1 pigeons, each in a hole, and no two in one: unsatisfiable, and hard for resolution."""
-    at = lambda pigeon, hole: pigeon * holes + hole + 1
+
+    def at(pigeon, hole):
+        return pigeon * holes + hole + 1
+
     some_hole = [[at(p, h) for h in range(holes)] for p in range(holes + 1)]
-    no_two = [
-        [-at(p, h), -at(q, h)] for h in range(holes) for p in range(holes + 1) for q in range(p)
-    ]
+    no_two = [[-at(p, h), -at(q, h)] for h in range(holes) for p in range(holes + 1) for q in range(p)]
     return some_hole + no_two
 
 
@@ -48,3 +47,8 @@ def parity(length, seed):
     chain(first, True)
     chain(second, False)
     return clauses
+
+
+def chain(length):
+    """1, 1 -> 2, 2 -> 3, ... and not the last: one long propagation over many variables."""
+    return [[1], *([-v, v + 1] for v in range(1, length)), [-length]]

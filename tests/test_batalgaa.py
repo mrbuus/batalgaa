@@ -1,4 +1,5 @@
 """python3 -m unittest discover -s tests -v    (needs AnTT, see scripts/setup.sh; no solver)"""
+
 import random
 import re
 import subprocess
@@ -92,7 +93,7 @@ class Proofs(unittest.TestCase):
         self.assertTrue(any(rat.search(p.read_text()) for p in PROOFS))
 
     def test_rat_hints(self):
-        """Clause 6 follows from nothing, but may be added: with clause 1 it gives (2 3), and that follows from 2 and 3."""
+        """Clause 6 follows from nothing, but may be added: with clause 1 it gives (2 3), which 2 and 3 imply."""
         formula = dimacs([[-1, 2], [2, 3, 4], [2, 3, -4], [-2], [-3]])
         end = "7 0 4 5 2 3 0\n"
         cases = {
@@ -122,7 +123,7 @@ class Proofs(unittest.TestCase):
         print(f"\n  {len(questions)} corrupted proofs, {refused} of them refused", file=sys.stderr)
 
     def test_no_proof_of_a_satisfiable_formula(self):
-        """Take one clause out of a pigeonhole formula and it is satisfiable. Its old proof has to fail, in any variation."""
+        """A pigeonhole formula less one clause is satisfiable. The old proof has to fail, in any variation."""
         rng = random.Random(8)
         questions = []
         for name in ("pigeonhole4", "pigeonhole5"):
@@ -166,13 +167,22 @@ class SmallFormulas(unittest.TestCase):
         print(f"\n  {sum(expected)} unsatisfiable, {len(expected) - sum(expected)} forged", file=sys.stderr)
 
 
+class Forged(unittest.TestCase):
+    def test_an_empty_clause_without_hints(self):
+        """`40 0 0` refutes nothing. drat-trim's lrat-check accepts this pair, see docs/experience.md."""
+        formula, proof = (DATA / "satisfiable.cnf").read_text(), (DATA / "satisfiable.forged").read_text()
+        self.assertTrue(all(set(map(int, c.split()[:-1])) & set(range(1, 41)) for c in formula.splitlines()[1:]))
+        self.assertEqual(verdicts([(formula, proof)]), ["bad_step 40"])
+        self.assertEqual(batalgaa.check(formula, proof)[0], 1)
+
+
 class Texts(unittest.TestCase):
     PROOF = "3 0 1 2 0\n"
 
     def test_readers(self):
         good = [
             "p cnf 1 2\n1 0\n-1 0\n",
-            "c a comment\np cnf 1 2\n1 0\nc \"another\\\" \u03bb\n-1 0",
+            'c a comment\np cnf 1 2\n1 0\nc "another\\" \u03bb\n-1 0',
             "p cnf 1 2\r\n1 0\r\n-1 0\r\n",
             "p   cnf 7\t2\n1 0 -1\n0\n",
         ]
@@ -222,6 +232,13 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(self.run_cli(formula, DATA / "parity8.cadical.lrat")[0], 1)
         self.assertEqual(self.run_cli(formula, DATA / "missing")[0], 2)
         self.assertEqual(self.run_cli("--memory", "1MiB", formula, proof)[0], 3)
+
+    def test_both_kernels(self):
+        proof = DATA / "pigeonhole6.drat-trim.lrat"
+        self.assertEqual(
+            self.run_cli("--both-kernels", DATA / "pigeonhole6.cnf", proof), (0, "s VERIFIED UNSATISFIABLE")
+        )
+        self.assertEqual(self.run_cli("--both-kernels", DATA / "pigeonhole5.cnf", proof)[0], 1)
 
     def test_certificate_is_kept(self):
         with tempfile.TemporaryDirectory() as folder:

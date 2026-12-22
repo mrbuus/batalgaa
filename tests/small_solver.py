@@ -1,4 +1,5 @@
 """Brute force, and refutations of small formulas as LRAT, both simple enough to be read."""
+
 from itertools import product
 
 

@@ -1,0 +1,11 @@
+line-length = 120
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "W"]
+ignore = ["E741"] # l is a literal
+
+[lint.per-file-ignores]
+"tests/*" = ["E402"] # the path has to be set before the imports
+
+[lint.isort]
+known-first-party = ["batalgaa", "formulas", "plain_lrat", "small_solver"]

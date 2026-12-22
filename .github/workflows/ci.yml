@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.16.9
+      - run: ruff check .
+      - run: ruff format --check .
+
+  proof:
+    runs-on: ubuntu-latest # 4 cores and 16 GB for a public repository; AnTT's build takes 9 GiB
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Only the two programs are kept. The library and the commit come from setup.sh, each time.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .toolchain/rattle/antt/target/release/antt
+            .toolchain/rattle/antt/target/release/antt-core
+          key: antt-${{ runner.os }}-${{ hashFiles('scripts/setup.sh') }}
+      - name: Build AnTT
+        run: scripts/setup.sh
+
+      - name: Layout of the proof's files
+        run: .toolchain/antt/target/release/antt fmt --check proof/src/*.antt
+      - name: Check every proof with both kernels
+        shell: bash # with pipefail
+        run: scripts/recheck.sh | tail -n 3
+      - name: Tests
+        run: python3 -m unittest discover -s tests -v

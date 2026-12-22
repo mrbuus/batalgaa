@@ -3,6 +3,7 @@
 
 usage: make_fixtures.py CADICAL DRAT-TRIM
 """
+
 import subprocess
 import sys
 import tempfile
