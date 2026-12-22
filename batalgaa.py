@@ -105,12 +105,14 @@ def run_antt(command, module, memory, *names, cache=None):
 
 
 def recheck(cache, memory):
-    """Whether AnTT's slow kernel, which its authors have verified, accepts all that the first one has accepted."""
+    """None if AnTT's slow kernel, which its authors have verified, accepts everything, or else what it did."""
     core = Path(find_antt()).with_name("antt-core")
     options = ["--allow-native-ext", "nat,char,string", "--step-limit", STEPS, "--memory-limit", memory]
     run = subprocess.run([core, *options, "--show", "certificate.unsat", cache], capture_output=True, text=True)
     lines = run.stdout.splitlines()
-    return run.returncode == 0 and lines[-1:] == ["passed"] and lines[-2].endswith("axioms: none")
+    if run.returncode == 0 and lines[-1:] == ["passed"] and lines[-2].endswith("axioms: none"):
+        return None
+    return "met a limit" if run.returncode == 3 else f"does not (status {run.returncode})"
 
 
 def check(cnf, proof, memory="4GiB", folder=None, both=False):
@@ -121,8 +123,8 @@ def check(cnf, proof, memory="4GiB", folder=None, both=False):
         module = write_module(Path(folder or scratch, "" if folder else "certificate"), CERTIFICATE, cnf, proof)
         run = run_antt("check", module.parent if both else module, memory, cache=cache)
         if run.returncode == 0:
-            if both and not recheck(cache, memory):
-                return UNDECIDED, "s UNDECIDED: AnTT's first kernel accepts the certificate, and antt-core does not"
+            if both and (problem := recheck(cache, memory)):
+                return UNDECIDED, f"s UNDECIDED: AnTT's first kernel accepts the certificate, but antt-core {problem}"
             return VERIFIED, "s VERIFIED UNSATISFIABLE"
         if run.returncode == 3:
             return UNDECIDED, f"s UNDECIDED: AnTT met a limit (memory for the check: {memory})"

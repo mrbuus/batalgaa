@@ -64,7 +64,7 @@ A run therefore ends with a theorem about your file and not just a message. `--k
 
 ## Quick start
 
-You need git, a C compiler, [rustup](https://rustup.rs), Python 3.10 or later, and about 9 GiB of memory for the build
+You need git, a C compiler, [rustup](https://rustup.rs), Python 3.12 or later, and about 9 GiB of memory for the build
 of AnTT, which took 21 minutes with 2 jobs.
 
 ```sh
@@ -127,7 +127,7 @@ right tool.
 ## Limitations
 
 - Memory sets the limit, as AnTT frees none while it evaluates. See the table for what 4 GiB can hold.
-- Each run starts with about 3 seconds in which AnTT loads and checks the library.
+- Each run starts with 2 or 3 seconds in which AnTT loads and checks the library.
 - Only text LRAT. No binary LRAT, no DRAT (drat-trim turns DRAT into LRAT).
 - Files that end in `%` and `0`, as SATLIB's do, are refused. Delete those lines first.
 - It is proved that what is accepted is right, not that every right proof is accepted.
