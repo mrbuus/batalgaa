@@ -1,0 +1,8 @@
+-- Batalgaa: a checker for LRAT proofs of unsatisfiability, proved sound in AnTT.
+pub mod Spec
+pub mod Checker
+pub mod Text
+pub mod Dimacs
+pub mod Lrat
+pub mod Sound
+pub mod Main

@@ -1,0 +1,5 @@
+{
+  "name": "batalgaa",
+  "mounts": {"std": "../.toolchain/antt/lib", "native": "../.toolchain/antt/lib/native", "text": "../.toolchain/antt/lib/native-text"},
+  "native-extensions": ["nat", "char", "string"]
+}

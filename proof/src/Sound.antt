@@ -1,0 +1,503 @@
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, log2, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from batalgaa.Checker use
+    DEPTH, all_lack, allowed, allowed_by, add, and_then, bad_step, branch, check_rat, del, delete, garbage, go_on, insert, is_conflict, lacks, load, refute, refute_from, strike, unfinished, verified,  leaf, node, resolve, conflict, open_at, stuck, Lits, Outcome, Step, Store, Verdict, check, find, lits, lits_of, propagate, put, run, settle, without
+from batalgaa.Spec use
+    Assignment, Clause, Formula, Lit, Unsat, clause_true, formula_true, lit_true, neg, pos
+from native.Bits use digit_laws, log2_self-le, lt-log2_self, lt-two-pow_self, test_bit, test_bit_def, test_bit-bit_and, test_bit-bit_or, test_bit-two-pow, test_bit_of_lt-two-pow, two-pow-le-two-pow, zero-test_bit
+from native.Bool use eqb, leb, ltb
+from native.Decide use dec_lt, ℕ_discrete
+from native.Nat use le_trans
+from std.Bool use Bool, cond, false, not, true, true≢false, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ⊎_elim, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- α makes a literal of this set true.
+abbrev Holds : Assignment → Lits → Type 0
+Holds α (lits p n) =
+    (v : ℕ) × (((test_bit p v ≡ true) × (α v ≡ true)) ⊎ ((test_bit n v ≡ true) × (α v ≡ false)))
+
+record Agrees (α : Assignment) (yea nay : ℕ) : Type 0 where
+  yes_ : (v : ℕ) → test_bit yea v ≡ true → α v ≡ true
+  no_ : (v : ℕ) → test_bit nay v ≡ true → α v ≡ false
+
+without-bit : (a b v : ℕ) → test_bit (without a b) v ≡ (test_bit a v && not (test_bit b v))
+without-bit a b v = simp digit_laws grind_qf
+
+-- the highest digit of a number
+top : (n k : ℕ) → 2 ^ k ≤ n → n < 2 ^ suc k → test_bit n k ≡ true
+top n k lo hi = rw (test_bit_def, q) refl
+  where
+    q : n / 2 ^ k ≡ 1
+    q = grind
+
+-- A number that shares no digit with the number before it has one digit only.
+single : (m k : ℕ) → k ≡ log2 (suc m) → bit_and (suc m) m ≡ 0 → (v : ℕ) → test_bit (suc m) v ≡ true → v ≡ k
+single m k ek e v h = go (dec_lt v k) (dec_lt k v)
+  where
+    lo : 2 ^ k ≤ suc m
+    lo = rw ek (log2_self-le (suc m) omega)
+    hi : suc m < 2 ^ suc k
+    hi = rw ek (lt-log2_self (suc m))
+    above : k < v → ⊥
+    above l = true≢false (sym h ∙ test_bit_of_lt-two-pow v (suc m) v (le_trans hi (two-pow-le-two-pow (suc k) v l)) omega)
+    differs : v < k → suc m ≡ 2 ^ k → ⊥
+    differs l q = true≢false (sym h ∙ ap (λ x. test_bit x v) q ∙ test_bit-two-pow k v ∙ grind)
+    below : v < k → ⊥
+    below l =
+        let d : suc m ≢ 2 ^ k = differs l in
+        let b : test_bit m k ≡ true = top m k (omega (lo, d)) (omega hi) in
+        let c : test_bit (suc m) k ≡ true = top (suc m) k lo hi in
+        true≢false (rw (sym (zero-test_bit k), ← e, test_bit-bit_and, b, c) refl)
+    go : Dec (v < k) → Dec (k < v) → v ≡ k
+    go (yes l) _ = absurd (below l)
+    go (no _) (yes l) = absurd (above l)
+    go (no a) (no b) = omega
+
+shrink : (α : Assignment) (p n yea nay : ℕ)
+    → Agrees α yea nay
+    → Holds α (lits p n)
+    → Holds α (lits (without p nay) (without n yea))
+shrink α p n yea nay a (v, inl (h, e)) = (v, inl (rw without-bit (grind_qf (a.no_ v)), e))
+shrink α p n yea nay a (v, inr (h, e)) = (v, inr (rw without-bit (grind_qf (a.yes_ v)), e))
+
+-- what an outcome of the propagation says of an assignment that agrees with the assumptions
+abbrev Means : Assignment → Outcome → Type 0
+Means α conflict = ⊥
+Means α (open_at yea nay) = Agrees α yea nay
+Means α stuck = Unit
+
+bit_or-bit : (a b v : ℕ) → test_bit (bit_or a b) v ≡ true → (test_bit a v ≡ true) ⊎ (test_bit b v ≡ true)
+bit_or-bit a b v e = grind_qf (sym (test_bit-bit_or a b v) ∙ e)
+
+no-bits : (v : ℕ) → test_bit 0 v ≡ true → ⊥
+no-bits v h = true≢false (sym h ∙ zero-test_bit v)
+
+more_yea : (α : Assignment) (yea nay x : ℕ)
+    → Agrees α yea nay
+    → ((v : ℕ) → test_bit x v ≡ true → α v ≡ true)
+    → Agrees α (bit_or yea x) nay
+more_yea α yea nay x a h =
+    record { yes_ = λ v e. ⊎_elim (a.yes_ v) (h v) (bit_or-bit yea x v e); no_ = a.no_ }
+
+more_nay : (α : Assignment) (yea nay x : ℕ)
+    → Agrees α yea nay
+    → ((v : ℕ) → test_bit x v ≡ true → α v ≡ false)
+    → Agrees α yea (bit_or nay x)
+more_nay α yea nay x a h =
+    record { yes_ = a.yes_; no_ = λ v e. ⊎_elim (a.no_ v) (h v) (bit_or-bit nay x v e) }
+
+-- the value of the one variable of a clause that is left with a single literal
+unit : (α : Assignment) (b : Bool) (m : ℕ) → bit_and (suc m) m ≡ 0 → (v : ℕ) → test_bit (suc m) v ≡ true → α v ≡ b
+    → (w : ℕ) → test_bit (suc m) w ≡ true → α w ≡ b
+unit α b m e v h q w i = rw (single m _ refl e w i ∙ sym (single m _ refl e v h)) q
+
+settle_sound : (α : Assignment) (p n : ℕ) (k : ℕ → ℕ → Outcome) (yea nay : ℕ)
+    → ((y z : ℕ) → Agrees α y z → Means α (k y z))
+    → Agrees α yea nay
+    → Holds α (lits p n)
+    → Means α (settle p n k yea nay)
+unfolding settle
+settle_sound α zero zero k yea nay ih a (v, inl (h, _)) = no-bits v h
+settle_sound α zero zero k yea nay ih a (v, inr (h, _)) = no-bits v h
+settle_sound α (suc m) zero k yea nay ih a (v, inr (h, _)) = absurd (no-bits v h)
+settle_sound α (suc m) zero k yea nay ih a (v, inl (h, q)) = go (bit_and (suc m) m) refl
+  where
+    go : (d : ℕ) → bit_and (suc m) m ≡ d
+        → Means α (elim d [ zero ↦ k (bit_or yea (suc m)) nay | suc _ ↦ stuck ])
+    go zero e = ih _ _ (more_yea α yea nay (suc m) a (unit α true m e v h q))
+    go (suc _) e = tt
+settle_sound α zero (suc m) k yea nay ih a (v, inl (h, _)) = absurd (no-bits v h)
+settle_sound α zero (suc m) k yea nay ih a (v, inr (h, q)) = go (bit_and (suc m) m) refl
+  where
+    go : (d : ℕ) → bit_and (suc m) m ≡ d
+        → Means α (elim d [ zero ↦ k yea (bit_or nay (suc m)) | suc _ ↦ stuck ])
+    go zero e = ih _ _ (more_nay α yea nay (suc m) a (unit α false m e v h q))
+    go (suc _) e = tt
+settle_sound α (suc _) (suc _) k yea nay ih a h = tt
+
+-- P holds of each clause in a store.
+abbrev Fits : (Lits → Type 0) → Option Lits → Type 0
+Fits P none = Unit
+Fits P (some c) = P c
+
+abbrev All : (Lits → Type 0) → Store → Type 0
+All P leaf = Unit
+All P (node c l r) = Fits P c × All P l × All P r
+
+All-branch : (P : Lits → Type 0) (k : ℕ) (s t u : Store) → All P s → All P t → All P u → All P (branch k s t u)
+All-branch P zero s t u a b c = a
+All-branch P (suc k) s t u a b c = go (suc k % 2)
+  where
+    go : (d : ℕ) → All P (elim d [ zero ↦ t | suc _ ↦ u ])
+    go zero = b
+    go (suc _) = c
+
+All-put : (P : Lits → Type 0) (d k : ℕ) (c : Option Lits) (s : Store) → Fits P c → All P s → All P (put d k c s)
+unfolding put
+All-put P zero k c s h a = a
+All-put P (suc d) k c leaf h a =
+    All-branch P k _ _ _ (h, tt, tt) (tt, All-put P d (k / 2) c leaf h tt, tt)
+      (tt, tt, All-put P d (k / 2) c leaf h tt)
+All-put P (suc d) k c (node here l r) h a =
+    All-branch P k _ _ _ (h, a.1, a.2) (a.0, All-put P d (k / 2) c l h a.1, a.2)
+      (a.0, a.1, All-put P d (k / 2) c r h a.2)
+
+Fits-branch : (P : Lits → Type 0) (k : ℕ) (s t u : Option Lits) → Fits P s → Fits P t → Fits P u → Fits P (branch k s t u)
+Fits-branch P zero s t u a b c = a
+Fits-branch P (suc k) s t u a b c = go (suc k % 2)
+  where
+    go : (d : ℕ) → Fits P (elim d [ zero ↦ t | suc _ ↦ u ])
+    go zero = b
+    go (suc _) = c
+
+All-find : (P : Lits → Type 0) (d k : ℕ) (s : Store) → All P s → Fits P (find d k s)
+unfolding find
+All-find P zero k s a = tt
+All-find P (suc d) k leaf a = tt
+All-find P (suc d) k (node here l r) a =
+    Fits-branch P k _ _ _ a.0 (All-find P d (k / 2) l a.1) (All-find P d (k / 2) r a.2)
+
+resolve_sound : (α : Assignment) (c : Option Lits) (k : ℕ → ℕ → Outcome) (yea nay : ℕ)
+    → ((y z : ℕ) → Agrees α y z → Means α (k y z))
+    → Agrees α yea nay
+    → Fits (Holds α) c
+    → Means α (resolve c k yea nay)
+unfolding resolve
+resolve_sound α none k yea nay ih a h = tt
+resolve_sound α (some (lits p n)) k yea nay ih a h =
+    settle_sound α _ _ k yea nay ih a (shrink α p n yea nay a h)
+
+propagate_sound : (α : Assignment) (s : Store) (hs : List ℕ) (yea nay : ℕ)
+    → All (Holds α) s
+    → Agrees α yea nay
+    → Means α (propagate s hs yea nay)
+unfolding propagate
+propagate_sound α s [] yea nay all a = a
+propagate_sound α s (h ∷ hs) yea nay all a =
+    resolve_sound α (find DEPTH h s) (λ y n. propagate s hs y n) yea nay
+      (λ y n b. propagate_sound α s hs y n all b) a (All-find (Holds α) DEPTH h s all)
+
+-- α makes each literal of this set false.
+abbrev Refutes : Assignment → Lits → Type 0
+Refutes α (lits p n) = Agrees α n p
+
+here-bit : (a v : ℕ) → test_bit (bit_or a (2 ^ v)) v ≡ true
+here-bit a v = rw (test_bit-bit_or, test_bit-two-pow) grind
+
+left-bit : (a b v : ℕ) → test_bit a v ≡ true → test_bit (bit_or a b) v ≡ true
+left-bit a b v e = rw (test_bit-bit_or, e) refl
+
+pow-bit : (x v : ℕ) → test_bit (2 ^ x) v ≡ true → v ≡ x
+pow-bit x v e = grind (sym (test_bit-two-pow x v) ∙ e)
+
+holds-insert : (α : Assignment) (l : Lit) (c : Lits) → Holds α c → Holds α (insert l c)
+unfolding insert
+holds-insert α (pos x) (lits p n) (v, inl (h, e)) = (v, inl (left-bit _ _ v h, e))
+holds-insert α (pos x) (lits p n) (v, inr h) = (v, inr h)
+holds-insert α (neg x) (lits p n) (v, inl h) = (v, inl h)
+holds-insert α (neg x) (lits p n) (v, inr (h, e)) = (v, inr (left-bit _ _ v h, e))
+
+holds-first : (α : Assignment) (l : Lit) (c : Lits) → lit_true α l ≡ true → Holds α (insert l c)
+unfolding insert
+holds-first α (pos x) (lits p n) e = (x, inl (here-bit p x, e))
+holds-first α (neg x) (lits p n) e = (x, inr (here-bit n x, grind_qf))
+
+refutes-insert : (α : Assignment) (l : Lit) (c : Lits) → lit_true α l ≡ false → Refutes α c → Refutes α (insert l c)
+unfolding insert
+refutes-insert α (pos x) (lits p n) e r =
+    more_nay α n p (2 ^ x) r (λ v h. ap α (pow-bit x v h) ∙ e)
+refutes-insert α (neg x) (lits p n) e r =
+    more_yea α n p (2 ^ x) r (λ v h. ap α (pow-bit x v h) ∙ grind_qf)
+
+nothing : (α : Assignment) → Agrees α 0 0
+nothing α = record { yes_ = λ v h. absurd (no-bits v h); no_ = λ v h. absurd (no-bits v h) }
+
+clause_holds : (α : Assignment) (c : Clause) → clause_true α c ≡ true → Holds α (lits_of c)
+unfolding lits_of
+clause_holds α [] e = absurd (true≢false (sym e))
+clause_holds α (l ∷ c) e = go (λ q. clause_holds α c q) (lit_true α l) refl
+  where
+    go : (clause_true α c ≡ true → Holds α (lits_of c))
+        → (b : Bool)
+        → lit_true α l ≡ b
+        → Holds α (insert l (lits_of c))
+    go ih true q = holds-first α l (lits_of c) q
+    go ih false q = holds-insert α l (lits_of c) (ih (rw q at e))
+
+clause_refuted : (α : Assignment) (c : Clause) → clause_true α c ≡ false → Refutes α (lits_of c)
+unfolding lits_of
+clause_refuted α [] e = nothing α
+clause_refuted α (l ∷ c) e =
+    refutes-insert α l (lits_of c) grind_qf (clause_refuted α c grind_qf)
+
+-- The RAT rule: the assignment that makes the pivot true, and else is α.
+flip : Assignment → Lit → Assignment
+flip α (pos x) v = cond (eqb v x) true (α v)
+flip α (neg x) v = cond (eqb v x) false (α v)
+
+flip-first : (α : Assignment) (l : Lit) → lit_true (flip α l) l ≡ true
+unfolding flip
+flip-first α (pos x) = grind
+flip-first α (neg x) = grind
+
+-- the variables that stand negated to the pivot in a set of literals have no digit there
+abbrev Free : Lit → Lits → Type 0
+Free (pos x) (lits p n) = test_bit n x ≡ false
+Free (neg x) (lits p n) = test_bit p x ≡ false
+
+apart : (a x v : ℕ) → test_bit a x ≡ false → test_bit a v ≡ true → eqb v x ≡ false
+apart a x v f h = go (eqb v x) refl
+  where
+    go : (b : Bool) → eqb v x ≡ b → b ≡ false
+    go false q = refl
+    go true q = absurd (true≢false (sym h ∙ ap (test_bit a) (grind q) ∙ f))
+
+flip-holds : (α : Assignment) (l : Lit) (c : Lits) → Free l c → Holds α c → Holds (flip α l) c
+unfolding flip
+flip-holds α (pos x) (lits p n) f (v, inl (h, e)) = (v, inl (h, grind_qf))
+flip-holds α (pos x) (lits p n) f (v, inr (h, e)) = (v, inr (h, rw (apart n x v f h) e))
+flip-holds α (neg x) (lits p n) f (v, inl (h, e)) = (v, inl (h, rw (apart p x v f h) e))
+flip-holds α (neg x) (lits p n) f (v, inr (h, e)) = (v, inr (h, grind_qf))
+
+without-less : (a b v : ℕ) → test_bit (without a b) v ≡ true → test_bit a v ≡ true
+without-less a b v e = grind_qf (sym (without-bit a b v) ∙ e)
+
+strike-free : (l : Lit) (c : Lits) → Free l (strike l c)
+unfolding strike
+strike-free (pos x) (lits p n) = rw (without-bit, test_bit-two-pow) grind
+strike-free (neg x) (lits p n) = rw (without-bit, test_bit-two-pow) grind
+
+strike-less : (α : Assignment) (l : Lit) (c : Lits) → Holds α (strike l c) → Holds α c
+unfolding strike
+strike-less α (pos x) (lits p n) (v, inl h) = (v, inl h)
+strike-less α (pos x) (lits p n) (v, inr (h, e)) = (v, inr (without-less _ _ v h, e))
+strike-less α (neg x) (lits p n) (v, inl (h, e)) = (v, inl (without-less _ _ v h, e))
+strike-less α (neg x) (lits p n) (v, inr h) = (v, inr h)
+
+-- An assignment makes a literal of a finite set true, or makes all of them false.
+abbrev Below : Assignment → ℕ → ℕ → ℕ → Type 0
+Below α p n k =
+    (v : ℕ) → v < k
+      → (test_bit p v ≡ true → α v ≡ false) × (test_bit n v ≡ true → α v ≡ true)
+
+extend : (α : Assignment) (p n k : ℕ) → Below α p n k
+    → (test_bit p k ≡ true → α k ≡ false) × (test_bit n k ≡ true → α k ≡ true)
+    → Below α p n (suc k)
+extend α p n k r now v h = go (ℕ_discrete v k)
+  where
+    go : Dec (v ≡ k) → (test_bit p v ≡ true → α v ≡ false) × (test_bit n v ≡ true → α v ≡ true)
+    go (yes q) = rw q now
+    go (no q) = r v omega
+
+search_below : (α : Assignment) (p n k : ℕ) → Holds α (lits p n) ⊎ Below α p n k
+search_below α p n zero = inr (λ v h. absurd omega)
+search_below α p n (suc k) = go (search_below α p n k)
+  where
+    at : (a b c : Bool) → test_bit p k ≡ a → test_bit n k ≡ b → α k ≡ c → Below α p n k
+        → Holds α (lits p n) ⊎ Below α p n (suc k)
+    at true b true e f g r = inl (k, inl (e, g))
+    at a true false e f g r = inl (k, inr (f, g))
+    at a b c e f g r = inr (extend α p n k r (grind_qf, grind_qf))
+    go : Holds α (lits p n) ⊎ Below α p n k → Holds α (lits p n) ⊎ Below α p n (suc k)
+    go (inl h) = inl h
+    go (inr r) = at _ _ _ refl refl refl r
+
+bit-below : (a k v : ℕ) → a ≤ k → test_bit a v ≡ true → v < k
+bit-below a k v le e = go (dec_lt v k)
+  where
+    go : Dec (v < k) → v < k
+    go (yes h) = h
+    go (no h) =
+        absurd (true≢false (sym e ∙ test_bit_of_lt-two-pow v a v (le_trans (lt-two-pow_self a) (two-pow-le-two-pow a v omega)) omega))
+
+decide_holds : (α : Assignment) (c : Lits) → Holds α c ⊎ Refutes α c
+decide_holds α (lits p n) = go (search_below α p n (p + n))
+  where
+    go : Holds α (lits p n) ⊎ Below α p n (p + n) → Holds α (lits p n) ⊎ Refutes α (lits p n)
+    go (inl h) = inl h
+    go (inr r) =
+        inr (record {
+          yes_ = λ v e. (r v (bit-below n (p + n) v omega e)).1 e;
+          no_ = λ v e. (r v (bit-below p (p + n) v omega e)).0 e
+        })
+
+both-bits : (a b v : ℕ) → test_bit (bit_and a b) v ≡ true → (test_bit a v ≡ true) × (test_bit b v ≡ true)
+both-bits a b v e = grind_qf (sym (test_bit-bit_and a b v) ∙ e)
+
+-- A clause that `refute` accepts is not made false by an assignment that satisfies the store and the assumptions.
+refute_sound : (α : Assignment) (s : Store) (hs : List ℕ) (c : Lits) (yea nay : ℕ)
+    → refute s hs c yea nay ≡ true
+    → All (Holds α) s
+    → Agrees α yea nay
+    → Refutes α c
+    → ⊥
+unfolding refute refute_from
+refute_sound α s hs (lits p n) yea nay e all a r = go (bit_or (bit_and p yea) (bit_and n nay)) refl e
+  where
+    b : Agrees α (bit_or yea n) (bit_or nay p)
+    b = more_nay α _ nay p (more_yea α yea nay n a r.yes_) r.no_
+    by : (o : Outcome) → Means α o → is_conflict o ≡ true → ⊥
+    by conflict m q = m
+    by (open_at _ _) m q = true≢false (sym q)
+    by stuck m q = true≢false (sym q)
+    clash : (v : ℕ) → (test_bit (bit_and p yea) v ≡ true) ⊎ (test_bit (bit_and n nay) v ≡ true) → ⊥
+    clash v (inl h) = true≢false (sym (a.yes_ v (both-bits p yea v h).1) ∙ r.no_ v (both-bits p yea v h).0)
+    clash v (inr h) = true≢false (sym (r.yes_ v (both-bits n nay v h).0) ∙ a.no_ v (both-bits n nay v h).1)
+    go : (d : ℕ) → bit_or (bit_and p yea) (bit_and n nay) ≡ d
+        → refute_from d s hs (bit_or yea n) (bit_or nay p) ≡ true → ⊥
+    go zero q e = by _ (propagate_sound α s hs _ _ all b) e
+    go (suc d) q e = clash (log2 (suc d)) (bit_or-bit _ _ _ (rw q (top _ _ (log2_self-le _ omega) (lt-log2_self _))))
+
+own-bit : (x : ℕ) → test_bit (2 ^ x) x ≡ true
+own-bit x = rw test_bit-two-pow grind
+
+no-common : (a x : ℕ) → bit_and a (2 ^ x) ≡ 0 → test_bit a x ≡ false
+no-common a x q =
+    grind_qf (sym (test_bit-bit_and a (2 ^ x) x) ∙ ap (λ y. test_bit y x) q ∙ zero-test_bit x, own-bit x)
+
+lacks-free : (l : Lit) (c : Lits) → lacks l (some c) ≡ true → Free l c
+unfolding lacks
+lacks-free (pos x) (lits p n) = go (bit_and n (2 ^ x)) refl
+  where
+    go : (d : ℕ) → bit_and n (2 ^ x) ≡ d → elim d [ zero ↦ true | suc _ ↦ false ] ≡ true → test_bit n x ≡ false
+    go zero q _ = no-common n x q
+    go (suc _) q e = absurd (true≢false (sym e))
+lacks-free (neg x) (lits p n) = go (bit_and p (2 ^ x)) refl
+  where
+    go : (d : ℕ) → bit_and p (2 ^ x) ≡ d → elim d [ zero ↦ true | suc _ ↦ false ] ≡ true → test_bit p x ≡ false
+    go zero q _ = no-common p x q
+    go (suc _) q e = absurd (true≢false (sym e))
+
+flip-fits : (α : Assignment) (l : Lit) (c : Option Lits) → lacks l c ≡ true → Fits (Holds α) c → Fits (Holds (flip α l)) c
+flip-fits α l none e h = tt
+flip-fits α l (some c) e h = flip-holds α l c (lacks-free l c e) h
+
+and-true : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+and-true a b e = grind_qf
+
+flip-all : (α : Assignment) (l : Lit) (s : Store) → all_lack l s ≡ true → All (Holds α) s → All (Holds (flip α l)) s
+unfolding all_lack
+flip-all α l leaf e h = tt
+flip-all α l (node c s t) e h =
+    let e₁ = and-true (lacks l c) (all_lack l s && all_lack l t) e in
+    let e₂ = and-true (all_lack l s) (all_lack l t) e₁.1 in
+    (flip-fits α l c e₁.0 h.0, flip-all α l s e₂.0 h.1, flip-all α l t e₂.1 h.2)
+
+-- If P holds of a clause, and of each clause of the store without it, then of each clause of the store.
+put-back : (P : Lits → Type 0) (d k : ℕ) (s : Store) → Fits P (find d k s) → All P (put d k none s) → All P s
+unfolding find put
+put-back P zero k s f a = a
+put-back P (suc d) k leaf f a = tt
+put-back P (suc d) zero (node c l r) f a = (f, a.1, a.2)
+put-back P (suc d) (suc k) (node c l r) f a =
+    go (suc k % 2) f a (put-back P d (suc k / 2) l) (put-back P d (suc k / 2) r)
+  where
+    go : (b : ℕ)
+        → Fits P (elim b [ zero ↦ find d (suc k / 2) l | suc _ ↦ find d (suc k / 2) r ])
+        → All P (elim b [ zero ↦ node c (put d (suc k / 2) none l) r | suc _ ↦ node c l (put d (suc k / 2) none r) ])
+        → (Fits P (find d (suc k / 2) l) → All P (put d (suc k / 2) none l) → All P l)
+        → (Fits P (find d (suc k / 2) r) → All P (put d (suc k / 2) none r) → All P r)
+        → All P (node c l r)
+    go zero f a u v = (a.0, u f a.1, a.2)
+    go (suc _) f a u v = (a.0, a.1, v f a.2)
+
+rat_sound : (α : Assignment) (s : Store) (l : Lit) (yea nay : ℕ) (rs : List (ℕ × List ℕ)) (rest : Store)
+    → All (Holds α) s
+    → Agrees α yea nay
+    → check_rat s l yea nay rs rest ≡ true
+    → All (Holds α) rest
+    → All (Holds (flip α l)) rest
+unfolding check_rat
+rat_sound α s l yea nay [] rest all a e h = flip-all α l rest e h
+rat_sound α s l yea nay ((k, hs) ∷ rs) rest all a e h =
+    go (find DEPTH k rest) refl e (λ e'. rat_sound α s l yea nay rs (put DEPTH k none rest) all a e' (All-put (Holds α) DEPTH k none rest tt h))
+  where
+    next : Store
+    next = put DEPTH k none rest
+    fits : (c : Lits) → refute s hs (strike l c) yea nay ≡ true → Holds (flip α l) c
+    fits c e =
+        ⊎_elim (λ h. strike-less (flip α l) l c (flip-holds α l (strike l c) (strike-free l c) h))
+          (λ r. absurd (refute_sound α s hs (strike l c) yea nay e all a r)) (decide_holds α (strike l c))
+    go : (o : Option Lits)
+        → find DEPTH k rest ≡ o
+        → and_then o (λ c. refute s hs (strike l c) yea nay && check_rat s l yea nay rs next) ≡ true
+        → (check_rat s l yea nay rs next ≡ true → All (Holds (flip α l)) next)
+        → All (Holds (flip α l)) rest
+    go none q e ih = absurd (true≢false (sym e))
+    go (some c) q e ih =
+        let both = and-true (refute s hs (strike l c) yea nay) (check_rat s l yea nay rs next) e in
+        put-back (Holds (flip α l)) DEPTH k rest (rw q (fits c both.0)) (ih both.1)
+
+-- Some assignment satisfies the store.
+abbrev Sat : Store → Type 0
+Sat s = (α : Assignment) × All (Holds α) s
+
+-- A clause that the checker allows can be added to a store that some assignment satisfies, though perhaps by another one.
+allowed_sound : (s : Store) (c : Clause) (hs : List ℕ) (rs : List (ℕ × List ℕ))
+    → allowed_by s c hs rs (lits_of c) ≡ true
+    → Sat s
+    → (α : Assignment) × All (Holds α) s × Holds α (lits_of c)
+allowed_sound s c hs rs e (α, all) = go (clause_true α c) refl
+  where
+    out : (c : Clause) (o : Outcome) → clause_true α c ≡ false → Means α o → allowed s c rs o ≡ true
+        → (β : Assignment) × All (Holds β) s × Holds β (lits_of c)
+    out c conflict q m e = absurd m
+    out c stuck q m e = absurd (true≢false (unfold allowed in sym e))
+    out [] (open_at yea nay) q m e = absurd (true≢false (unfold allowed in sym e))
+    out (l ∷ c) (open_at yea nay) q m e =
+        (flip α l, rat_sound α s l yea nay rs s all m (unfold allowed in e) all, clause_holds (flip α l) (l ∷ c) (rw (flip-first α l) refl))
+    by : (m : Lits) → allowed_by s c hs rs m ≡ true → Refutes α m → clause_true α c ≡ false
+        → (β : Assignment) × All (Holds β) s × Holds β (lits_of c)
+    by (lits p n) e r q = out c (propagate s hs n p) q (propagate_sound α s hs n p all r) (unfold allowed_by in e)
+    go : (b : Bool) → clause_true α c ≡ b
+        → (β : Assignment) × All (Holds β) s × Holds β (lits_of c)
+    go true q = (α, all, clause_holds α c q)
+    go false q = by (lits_of c) e (clause_refuted α c q) q
+
+nothing-holds : (α : Assignment) → Holds α (lits_of []) → ⊥
+unfolding lits_of
+nothing-holds α (v, inl (h, _)) = no-bits v h
+nothing-holds α (v, inr (h, _)) = no-bits v h
+
+delete-all : (P : Lits → Type 0) (ks : List ℕ) (s : Store) → All P s → All P (delete ks s)
+unfolding delete
+delete-all P [] s a = a
+delete-all P (k ∷ ks) s a = delete-all P ks _ (All-put P DEPTH k none s tt a)
+
+run_sound : (steps : List Step) (s : Store) → run steps s ≡ verified → Sat s → ⊥
+unfolding run
+run_sound [] s e sat = cc
+run_sound (garbage ∷ _) s e sat = cc
+run_sound (del ks ∷ steps) s e (α, a) = run_sound steps _ e (α, delete-all (Holds α) ks s a)
+run_sound (add k c hs rs ∷ steps) s e sat = go (allowed_by s c hs rs (lits_of c)) refl c refl e (λ e' sat'. run_sound steps _ e' sat')
+  where
+    next : Store
+    next = put DEPTH k (some (lits_of c)) s
+    after : allowed_by s c hs rs (lits_of c) ≡ true → (α : Assignment) × All (Holds α) s × Holds α (lits_of c)
+    after q = allowed_sound s c hs rs q sat
+    go : (b : Bool) → allowed_by s c hs rs (lits_of c) ≡ b → (d : Clause) → c ≡ d
+        → go_on b k d (run steps next) ≡ verified
+        → (run steps next ≡ verified → Sat next → ⊥)
+        → ⊥
+    go false q d p e ih = cc
+    go true q [] p e ih = let t = after q in nothing-holds t.0 (rw p at t.2)
+    go true q (_ ∷ _) p e ih =
+        let t = after q in ih e (t.0, All-put (Holds t.0) DEPTH k (some (lits_of c)) s t.2 t.1)
+
+load_sound : (α : Assignment) (k : ℕ) (f : Formula) (s : Store) → formula_true α f ≡ true → All (Holds α) s → All (Holds α) (load k f s)
+unfolding load
+load_sound α k [] s e a = a
+load_sound α k (c ∷ f) s e a =
+    let both = and-true (clause_true α c) (formula_true α f) e in
+    load_sound α (suc k) f _ both.1 (All-put (Holds α) DEPTH k (some (lits_of c)) s (clause_holds α c both.0) a)
+
+-- The main theorem: a formula whose proof the checker accepts is made true by no assignment.
+pub check_sound : (f : Formula) (steps : List Step) → check f steps ≡ verified → Unsat f
+unfolding check
+check_sound f steps e α = go (formula_true α f) refl
+  where
+    go : (b : Bool) → formula_true α f ≡ b → b ≡ false
+    go false q = refl
+    go true q = absurd (run_sound steps _ e (α, load_sound α 1 f leaf q tt))

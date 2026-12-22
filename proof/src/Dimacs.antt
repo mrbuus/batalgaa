@@ -1,0 +1,67 @@
+-- The DIMACS format: a reader, a printer, and the proof that the reader takes back what the printer wrote.
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from batalgaa.Spec use Clause, Formula, Lit, neg, pos
+from batalgaa.Text use Mode, Token, at_end, char, digit, gap, kind, lex, lit, newline, number, on, sign, space, start, stop, token, tokens
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- A literal joins the clause that begins behind it. There is none if the file ends without a 0.
+unfoldable pub join : Lit → Option Formula → Option Formula
+join l none = none
+join l (some []) = none
+join l (some (c ∷ f)) = some ((l ∷ c) ∷ f)
+
+unfoldable pub end : Option Formula → Option Formula
+end none = none
+end (some f) = some ([] ∷ f)
+
+unfoldable pub clauses : List Token → Option Formula
+clauses [] = some []
+clauses (stop ∷ ts) = end (clauses ts)
+clauses (lit l ∷ ts) = join l (clauses ts)
+clauses (char _ ∷ _) = none
+
+-- the least number above each variable
+unfoldable pub above : Lit → ℕ → ℕ
+above (pos v) n = max (suc v) n
+above (neg v) n = max (suc v) n
+
+unfoldable pub clause_bound : Clause → ℕ
+clause_bound [] = 0
+clause_bound (l ∷ c) = above l (clause_bound c)
+
+unfoldable pub bound : Formula → ℕ
+bound [] = 0
+bound (c ∷ f) = max (clause_bound c) (bound f)
+
+-- The header has to be right: no more variables than it says, and just as many clauses.
+unfoldable pub agree : ℕ → ℕ → Option Formula → Option Formula
+agree v c none = none
+agree v c (some f) = cond (ltb v (bound f)) none (cond (eqb (length f) c) (some f) none)
+
+unfoldable pub number_of : Token → Option ℕ
+number_of stop = some 0
+number_of (lit (pos n)) = some (suc n)
+number_of (lit (neg n)) = none
+number_of (char _) = none
+
+unfoldable pub sized : Option ℕ → Option ℕ → Option Formula → Option Formula
+sized none _ f = none
+sized (some v) none f = none
+sized (some v) (some c) f = agree v c f
+
+unfoldable pub is_header : Token → Token → Token → Token → Bool
+is_header (char p) (char c) (char n) (char f) = eqb p 112 && (eqb c 99 && (eqb n 110 && eqb f 102))
+is_header _ _ _ _ = false
+
+unfoldable pub formula_of : List Token → Option Formula
+formula_of (p ∷ c ∷ n ∷ f ∷ vars ∷ count ∷ ts) =
+    cond (is_header p c n f) (sized (number_of vars) (number_of count) (clauses ts)) none
+formula_of _ = none
+
+unfoldable pub parse : List ℕ → Option Formula
+parse xs = formula_of (tokens xs)

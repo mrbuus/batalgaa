@@ -1,0 +1,172 @@
+-- The checker. It is a plain program: nothing here is a proof, and nothing here has to be trusted, since
+-- `Sound.antt` proves that what it accepts is unsatisfiable.
+--
+-- A set of variables is one native number, whose binary digit v says whether the variable v is in it. A hint is then
+-- resolved by a handful of operations on whole numbers and no walk over literals.
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌/◌, ◌^◌
+from batalgaa.Spec use Clause, Formula, Lit, neg, pos
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- A set of literals: the variables that stand in it as they are, and those that stand in it negated.
+pub data Lits : Type 0 where
+  lits : ℕ → ℕ → Lits
+
+unfoldable pub insert : Lit → Lits → Lits
+insert (pos v) (lits p n) = lits (bit_or p (2 ^ v)) n
+insert (neg v) (lits p n) = lits p (bit_or n (2 ^ v))
+
+unfoldable pub lits_of : Clause → Lits
+lits_of [] = lits 0 0
+lits_of (l ∷ c) = insert l (lits_of c)
+
+-- The digits of `a` that `b` lacks.
+abbrev pub without : ℕ → ℕ → ℕ
+without a b = bit_xor a (bit_and a b)
+
+-- The clauses that are alive, by their number in the proof: a binary tree that branches on the number's digits,
+-- lowest first. `DEPTH` bounds a number's digits.
+pub data Store : Type 0 where
+  leaf : Store
+  node : Option Lits → Store → Store → Store
+
+unfoldable pub DEPTH : ℕ
+DEPTH = 64
+
+-- One of three values: the first at zero, the second at another even number, the third at an odd one.
+abbrev pub branch {ℓ} : {A : Type ℓ} → ℕ → A → A → A → A
+branch zero here even odd = here
+branch (suc k) here even odd = elim (suc k % 2) [ zero ↦ even | suc _ ↦ odd ]
+
+unfoldable pub find : ℕ → ℕ → Store → Option Lits
+find zero k s = none
+find (suc d) k leaf = none
+find (suc d) k (node here l r) = branch k here (find d (k / 2) l) (find d (k / 2) r)
+
+-- `put d k v s` is `s` with `v` under the number k: `some c` stores a clause, and `none` deletes one.
+unfoldable pub put : ℕ → ℕ → Option Lits → Store → Store
+put zero k v s = s
+put (suc d) k v leaf =
+    branch k (node v leaf leaf) (node none (put d (k / 2) v leaf) leaf)
+      (node none leaf (put d (k / 2) v leaf))
+put (suc d) k v (node here l r) =
+    branch k (node v l r) (node here (put d (k / 2) v l) r) (node here l (put d (k / 2) v r))
+
+unfoldable pub delete : List ℕ → Store → Store
+delete [] s = s
+delete (k ∷ ks) s = delete ks (put DEPTH k none s)
+
+-- Unit propagation along a list of hints. The state is a set of literals assumed to be true: `yea` holds the variables
+-- assumed true, and `nay` those assumed false.
+pub data Outcome : Type 0 where
+  conflict : Outcome            -- a clause has no literal left: the assumptions contradict the store
+  open_at : ℕ → ℕ → Outcome     -- the hints are used up, and these are the assumptions now
+  stuck : Outcome               -- a hint names no clause, or one with two literals left or more
+
+-- What becomes of a clause whose literals are `p` and `n` once the false ones are gone. A number `suc m` has a
+-- single binary digit just if it shares none with m.
+unfoldable pub settle : ℕ → ℕ → (ℕ → ℕ → Outcome) → ℕ → ℕ → Outcome
+settle zero zero k yea nay = conflict
+settle (suc m) zero k yea nay =
+    elim (bit_and (suc m) m) [ zero ↦ k (bit_or yea (suc m)) nay | suc _ ↦ stuck ]
+settle zero (suc m) k yea nay =
+    elim (bit_and (suc m) m) [ zero ↦ k yea (bit_or nay (suc m)) | suc _ ↦ stuck ]
+settle (suc _) (suc _) k yea nay = stuck
+
+unfoldable pub resolve : Option Lits → (ℕ → ℕ → Outcome) → ℕ → ℕ → Outcome
+resolve none k yea nay = stuck
+resolve (some (lits p n)) k yea nay = settle (without p nay) (without n yea) k yea nay
+
+unfoldable pub propagate : Store → List ℕ → ℕ → ℕ → Outcome
+propagate s [] yea nay = open_at yea nay
+propagate s (h ∷ hs) yea nay = resolve (find DEPTH h s) (λ y n. propagate s hs y n) yea nay
+
+-- The RAT rule. The new clause has a first literal, the pivot, and its hints found no conflict. The clause may be added
+-- even so if each clause with the pivot's negation is refuted in turn, by hints of its own.
+
+-- a clause without the pivot's negation
+unfoldable pub strike : Lit → Lits → Lits
+strike (pos v) (lits p n) = lits p (without n (2 ^ v))
+strike (neg v) (lits p n) = lits (without p (2 ^ v)) n
+
+-- whether no clause of a store has the pivot's negation
+unfoldable pub lacks : Lit → Option Lits → Bool
+lacks l none = true
+lacks (pos v) (some (lits p n)) = elim (bit_and n (2 ^ v)) [ zero ↦ true | suc _ ↦ false ]
+lacks (neg v) (some (lits p n)) = elim (bit_and p (2 ^ v)) [ zero ↦ true | suc _ ↦ false ]
+
+unfoldable pub all_lack : Lit → Store → Bool
+all_lack l leaf = true
+all_lack l (node c s t) = lacks l c && (all_lack l s && all_lack l t)
+
+abbrev pub is_conflict : Outcome → Bool
+is_conflict conflict = true
+is_conflict (open_at _ _) = false
+is_conflict stuck = false
+
+-- To refute a clause is to assume that its literals are false. That is a conflict at once if one of them is assumed true.
+unfoldable pub refute_from : ℕ → Store → List ℕ → ℕ → ℕ → Bool
+refute_from zero s hs yea nay = is_conflict (propagate s hs yea nay)
+refute_from (suc _) s hs yea nay = true
+
+unfoldable pub refute : Store → List ℕ → Lits → ℕ → ℕ → Bool
+refute s hs (lits p n) yea nay =
+    refute_from (bit_or (bit_and p yea) (bit_and n nay)) s hs (bit_or yea n) (bit_or nay p)
+
+-- `s` is the whole store, and `rest` what is left of it when the clauses that have had their hints are taken out.
+abbrev pub and_then : Option Lits → (Lits → Bool) → Bool
+and_then none test = false
+and_then (some c) test = test c
+
+unfoldable pub check_rat : Store → Lit → ℕ → ℕ → List (ℕ × List ℕ) → Store → Bool
+check_rat s l yea nay [] rest = all_lack l rest
+check_rat s l yea nay ((k, hs) ∷ more) rest =
+    and_then (find DEPTH k rest) λ c.
+      refute s hs (strike l c) yea nay && check_rat s l yea nay more (put DEPTH k none rest)
+
+-- One line of an LRAT proof. `add k c hs rs` adds the clause c under the number k, with the hints hs and, for the RAT
+-- rule, a list rs of clause numbers with hints for each. `del ks` deletes the clauses numbered ks.
+pub data Step : Type 0 where
+  add : ℕ → Clause → List ℕ → List (ℕ × List ℕ) → Step
+  del : List ℕ → Step
+  garbage : Step                -- what the reader makes of a text that is no line of an LRAT proof
+
+pub data Verdict : Type 0 where
+  verified : Verdict            -- the empty clause was derived
+  bad_step : ℕ → Verdict        -- the line that adds the clause of this number is wrong
+  unfinished : Verdict          -- each line is right, but none derives the empty clause
+  bad_formula : Verdict         -- the text of the formula is no DIMACS file that is accepted here
+  bad_proof : Verdict           -- the text of the proof is no LRAT file
+
+-- whether the clause c, of which the hints left `o`, may be added
+unfoldable pub allowed : Store → Clause → List (ℕ × List ℕ) → Outcome → Bool
+allowed s c rs conflict = true
+allowed s c rs stuck = false
+allowed s [] rs (open_at yea nay) = false
+allowed s (l ∷ c) rs (open_at yea nay) = check_rat s l yea nay rs s
+
+-- To check a clause is to assume that all its literals are false.
+unfoldable pub allowed_by : Store → Clause → List ℕ → List (ℕ × List ℕ) → Lits → Bool
+allowed_by s c hs rs (lits p n) = allowed s c rs (propagate s hs n p)
+
+-- what follows a line that added the clause c: the verdict if c is empty, and else the rest of the proof
+abbrev pub go_on : Bool → ℕ → Clause → Verdict → Verdict
+go_on false k c rest = bad_step k
+go_on true k [] rest = verified
+go_on true k (_ ∷ _) rest = rest
+
+unfoldable pub run : List Step → Store → Verdict
+run [] s = unfinished
+run (add k c hs rs ∷ steps) s =
+    go_on (allowed_by s c hs rs (lits_of c)) k c (run steps (put DEPTH k (some (lits_of c)) s))
+run (del ks ∷ steps) s = run steps (delete ks s)
+run (garbage ∷ _) s = bad_proof
+
+-- The clauses of the formula are numbered from 1.
+unfoldable pub load : ℕ → Formula → Store → Store
+load k [] s = s
+load k (c ∷ f) s = load (suc k) f (put DEPTH k (some (lits_of c)) s)
+
+unfoldable pub check : Formula → List Step → Verdict
+check f steps = run steps (load 1 f leaf)

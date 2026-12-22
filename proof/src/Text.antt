@@ -1,0 +1,124 @@
+-- From a file's text to tokens, for formulas and proofs alike.
+from Prim.Native.Char use Char, code, len_utf8
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Prim.Native.String use String, char_at, len, [] as []ˢ, ◌++◌ as ◌++ˢ◌, ◌∷◌ as ◌∷ˢ◌
+use Prim.Native.String.append
+use Prim.Native.String.len as len-clauses
+from batalgaa.Spec use Lit, neg, pos
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from text.TextLemmas use append_assoc
+from text.TextPositions use char_at_begin, len-append, len_utf8-pos
+
+-- The numbers of a text's characters, one by one.
+unfoldable pub codes : String → List ℕ
+codes []ˢ = []
+codes (c ∷ˢ s) = code c ∷ codes s
+
+-- The same by positions, since to take a long text apart copies the rest of it at each character.
+unfoldable pub codes_from : ℕ → String → ℕ → List ℕ
+codes_from zero s i = []
+codes_from (suc f) s i =
+    cond (ltb i (len s)) (code (char_at s i) ∷ codes_from f s (i + len_utf8 (char_at s i))) []
+
+unfoldable pub fast_codes : String → List ℕ
+fast_codes s = codes_from (len s) s 0
+
+pub data Token : Type 0 where
+  stop : Token                  -- the number 0
+  lit : Lit → Token             -- another number: `lit (pos n)` is n + 1, and `lit (neg n)` is -(n + 1)
+  char : ℕ → Token              -- a character that belongs to no number
+
+pub data Kind : Type 0 where
+  digit : ℕ → Kind
+  space newline minus letter_c : Kind
+  other : ℕ → Kind
+
+unfoldable pub kind : ℕ → Kind
+kind x =
+    cond (ltb x 48)
+      (cond (eqb x 32) space
+        (cond (eqb x 10) newline
+          (cond (eqb x 45) minus (cond (eqb x 13) space (cond (eqb x 9) space (other x))))))
+      (cond (ltb x 58) (digit (x - 48)) (cond (eqb x 99) letter_c (other x)))
+
+-- Where the reader stands: at the beginning of a line, between two tokens, in a comment, behind a minus sign, or in a
+-- number, of which it knows the sign and the digits so far.
+pub data Mode : Type 0 where
+  start gap comment sign : Mode
+  number : Bool → ℕ → Mode
+
+unfoldable pub token : Bool → ℕ → Token
+token false zero = stop
+token true zero = char 45
+token false (suc n) = lit (pos n)
+token true (suc n) = lit (neg n)
+
+unfoldable pub on : Mode → Kind → (Mode → List Token) → List Token
+on start (digit d) k = k (number false d)
+on start space k = k start
+on start newline k = k start
+on start minus k = k sign
+on start letter_c k = k comment
+on start (other x) k = char x ∷ k gap
+on gap (digit d) k = k (number false d)
+on gap space k = k gap
+on gap newline k = k start
+on gap minus k = k sign
+on gap letter_c k = char 99 ∷ k gap
+on gap (other x) k = char x ∷ k gap
+on comment newline k = k start
+on comment _ k = k comment
+on sign (digit d) k = k (number true d)
+on sign _ k = char 45 ∷ k gap
+on (number s a) (digit d) k = k (number s (a * 10 + d))
+on (number s a) space k = token s a ∷ k gap
+on (number s a) newline k = token s a ∷ k start
+on (number s a) minus k = token s a ∷ char 45 ∷ k gap
+on (number s a) letter_c k = token s a ∷ char 99 ∷ k gap
+on (number s a) (other x) k = token s a ∷ char x ∷ k gap
+
+unfoldable pub at_end : Mode → List Token
+at_end start = []
+at_end gap = []
+at_end comment = []
+at_end sign = char 45 ∷ []
+at_end (number s a) = token s a ∷ []
+
+unfoldable pub lex : Mode → List ℕ → List Token
+lex m [] = at_end m
+lex m (x ∷ xs) = on m (kind x) (λ m'. lex m' xs)
+
+unfoldable pub tokens : List ℕ → List Token
+tokens = lex start
+
+-- `fast_codes` is `codes`.
+walk : (u v : String) (f : ℕ) → len v ≤ f → codes_from f (u ++ˢ v) (len u) ≡ codes v
+unfolding codes_from codes
+walk u []ˢ zero h = refl
+walk u []ˢ (suc f) h = rw past refl
+  where
+    past : ltb (len u) (len (u ++ˢ []ˢ)) ≡ false
+    past = rw (len-append, len-clauses.nil) grind
+walk u (c ∷ˢ v) zero h = absurd (omega (len-clauses.cons c v, (len_utf8-pos c).1))
+walk u (c ∷ˢ v) (suc f) h =
+    rw (inside, char_at_begin u c v)
+      (ap (λ r. code c ∷ r) (ap₂ (codes_from f) (sym joined) (sym place) ∙ walk (u ++ˢ one) v f room))
+  where
+    inside : ltb (len u) (len (u ++ˢ (c ∷ˢ v))) ≡ true
+    inside = rw (len-append, len-clauses.cons, (len_utf8-pos c).1) grind
+    one : String
+    one = c ∷ˢ []ˢ
+    joined : (u ++ˢ one) ++ˢ v ≡ u ++ˢ (c ∷ˢ v)
+    joined = append_assoc u one v ∙ ap (λ r. u ++ˢ r) (append.cons c []ˢ v ∙ ap (λ r. c ∷ˢ r) (append.nil v))
+    place : len (u ++ˢ one) ≡ len u + len_utf8 c
+    place = rw (len-append, len-clauses.cons, len-clauses.nil) omega
+    room : len v ≤ f
+    room = omega (h, len-clauses.cons c v, (len_utf8-pos c).1)
+
+pub fast_codes_lem : (s : String) → fast_codes s ≡ codes s
+unfolding fast_codes
+fast_codes_lem s =
+    ap₂ (codes_from (len s)) (sym (append.nil s)) (sym len-clauses.nil) ∙ walk []ˢ s (len s) omega

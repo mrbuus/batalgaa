@@ -1,0 +1,31 @@
+-- The program and what is proved of it.
+from Prim.Native.String use String
+from batalgaa.Checker use Verdict, bad_formula, check, verified
+from batalgaa.Dimacs use parse
+from batalgaa.Lrat use steps_of
+from batalgaa.Sound use check_sound
+from batalgaa.Spec use Formula, Unsat
+from batalgaa.Text use codes, fast_codes, fast_codes_lem, tokens
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+unfoldable pub judge : Option Formula → String → Verdict
+judge none proof = bad_formula
+judge (some f) proof = check f (steps_of (tokens (fast_codes proof)))
+
+-- `verify cnf proof` checks the text of an LRAT file against the text of a DIMACS file.
+unfoldable pub verify : String → String → Verdict
+verify cnf proof = judge (parse (fast_codes cnf)) proof
+
+-- A text is a DIMACS file of an unsatisfiable formula.
+abbrev pub UnsatText : String → Type 0
+UnsatText cnf = (f : Formula) × (parse (codes cnf) ≡ some f) × Unsat f
+
+pub verify_sound : (cnf proof : String) → verify cnf proof ≡ verified → UnsatText cnf
+unfolding verify
+verify_sound cnf proof e = go (parse (fast_codes cnf)) refl e
+  where
+    go : (o : Option Formula) → parse (fast_codes cnf) ≡ o → judge o proof ≡ verified → UnsatText cnf
+    go none q e = unfold judge in cc
+    go (some f) q e =
+        (f, ap parse (sym (fast_codes_lem cnf)) ∙ q, check_sound f (steps_of (tokens (fast_codes proof))) (unfold judge in e))

@@ -1,0 +1,38 @@
+-- What the checker is about: formulas in conjunctive normal form and what "unsatisfiable" means.
+-- This file has no proofs. Together with the statement in `Main.antt` it is all that a reader has to trust.
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- `pos n` is the variable n and `neg n` its negation. Variables count from 0, so that `pos n` is written n + 1
+-- in a DIMACS file, and `neg n` is written -(n + 1).
+pub data Lit : Type 0 where
+  pos neg : ℕ → Lit
+
+-- A clause is the disjunction of its literals, and a formula the conjunction of its clauses.
+abbrev pub Clause : Type 0
+Clause = List Lit
+
+abbrev pub Formula : Type 0
+Formula = List Clause
+
+-- An assignment gives each variable a truth value.
+abbrev pub Assignment : Type 0
+Assignment = ℕ → Bool
+
+abbrev pub lit_true : Assignment → Lit → Bool
+lit_true α (pos n) = α n
+lit_true α (neg n) = not (α n)
+
+abbrev pub clause_true : Assignment → Clause → Bool
+clause_true α [] = false
+clause_true α (l ∷ c) = lit_true α l || clause_true α c
+
+abbrev pub formula_true : Assignment → Formula → Bool
+formula_true α [] = true
+formula_true α (c ∷ f) = clause_true α c && formula_true α f
+
+-- No assignment makes the formula true.
+abbrev pub Unsat : Formula → Type 0
+Unsat f = (α : Assignment) → formula_true α f ≡ false
