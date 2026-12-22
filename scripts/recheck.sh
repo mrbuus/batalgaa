@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks all proofs from source with an empty cache, then has `antt-core`, whose slow kernel is itself verified,
+# Checks all proofs from source with an empty cache, then has `antt-core`, whose slow kernel its authors have verified,
 # check every resulting term again. Prints what the theorem NAME states, with all that the statement rests on.
 # usage: recheck.sh [NAME]
 set -euo pipefail

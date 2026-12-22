@@ -105,7 +105,7 @@ def run_antt(command, module, memory, *names, cache=None):
 
 
 def recheck(cache, memory):
-    """Whether AnTT's other kernel, which is itself verified, accepts all that the first one has accepted."""
+    """Whether AnTT's slow kernel, which its authors have verified, accepts all that the first one has accepted."""
     core = Path(find_antt()).with_name("antt-core")
     options = ["--allow-native-ext", "nat,char,string", "--step-limit", STEPS, "--memory-limit", memory]
     run = subprocess.run([core, *options, "--show", "certificate.unsat", cache], capture_output=True, text=True)
@@ -145,7 +145,9 @@ def main():
     parser.add_argument("formula", help="a DIMACS CNF file")
     parser.add_argument("proof", help="an LRAT proof in text form, as `cadical --lrat --no-binary` writes it")
     parser.add_argument("--memory", default="4GiB", metavar="SIZE", help="what the check may take (default: 4GiB)")
-    parser.add_argument("--both-kernels", action="store_true", help="have AnTT's verified kernel check it all again")
+    parser.add_argument(
+        "--both-kernels", action="store_true", help="have AnTT's slow, verified kernel check it all again"
+    )
     parser.add_argument("--keep", metavar="DIR", help="write the certificate, an AnTT project, into this folder")
     args = parser.parse_args()
     try:
