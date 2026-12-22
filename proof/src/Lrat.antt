@@ -1,9 +1,11 @@
 -- The reader of LRAT files. Nothing is proved of it and nothing has to be: `check_sound` holds for each list of steps,
 -- so a misread proof can only be refused, or be another right proof.
-from Prim.Native.Nat use suc, ℕ
+from Prim.Native.Char use code
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌
+from Prim.Native.String use String, [] as []ˢ, len, slice, ◌∷◌ as ◌∷ˢ◌
 from batalgaa.Checker use Step, add, del, garbage
 from batalgaa.Spec use Clause, Lit, neg, pos
-from batalgaa.Text use Token, char, lit, stop
+from batalgaa.Text use Token, char, lit, stop, tokens
 from native.Bool use eqb
 from std.Bool use cond
 from std.List use List, [], ◌∷◌
@@ -23,34 +25,47 @@ pub data Place : Type 0 where
 
 unfoldable pub on_token : Place → Token → (Place → List Step) → List Step
 on_token line (lit (pos k)) next = next (numbered (suc k))
-on_token line _ next = garbage ∷ []
-on_token (numbered k) (char x) next = cond (eqb x 100) (next (deleting [])) (garbage ∷ [])
-on_token (numbered k) (lit l) next = next (literals k (l ∷ []))
+on_token line _ next = [ garbage ]
+on_token (numbered k) (char x) next = cond (eqb x 100) (next (deleting [])) [ garbage ]
+on_token (numbered k) (lit l) next = next (literals k [ l ])
 on_token (numbered k) stop next = next (hints k [] [])
 on_token (literals k c) (lit l) next = next (literals k (l ∷ c))
 on_token (literals k c) stop next = next (hints k (reversed c []) [])
-on_token (literals k c) (char _) next = garbage ∷ []
+on_token (literals k c) (char _) next = [ garbage ]
 on_token (hints k c hs) (lit (pos h)) next = next (hints k c (suc h ∷ hs))
 on_token (hints k c hs) (lit (neg h)) next = next (groups k c (reversed hs []) [] (suc h) [])
 on_token (hints k c hs) stop next = add k c (reversed hs []) [] ∷ next line
-on_token (hints k c hs) (char _) next = garbage ∷ []
+on_token (hints k c hs) (char _) next = [ garbage ]
 on_token (groups k c hs rs i is) (lit (pos h)) next = next (groups k c hs rs i (suc h ∷ is))
 on_token (groups k c hs rs i is) (lit (neg h)) next =
     next (groups k c hs ((i, reversed is []) ∷ rs) (suc h) [])
 on_token (groups k c hs rs i is) stop next =
     add k c hs (reversed ((i, reversed is []) ∷ rs) []) ∷ next line
-on_token (groups k c hs rs i is) (char _) next = garbage ∷ []
+on_token (groups k c hs rs i is) (char _) next = [ garbage ]
 on_token (deleting ks) (lit (pos k)) next = next (deleting (suc k ∷ ks))
 on_token (deleting ks) stop next = del ks ∷ next line
-on_token (deleting ks) _ next = garbage ∷ []
+on_token (deleting ks) _ next = [ garbage ]
 
 unfoldable pub at_file_end : Place → List Step
 at_file_end line = []
-at_file_end _ = garbage ∷ []
+at_file_end _ = [ garbage ]
 
 unfoldable pub steps_from : Place → List Token → List Step
 steps_from p [] = at_file_end p
-steps_from p (t ∷ ts) = on_token p t (λ q. steps_from q ts)
+steps_from p (t ∷ ts) = on_token p t λ q. steps_from q ts
 
-unfoldable pub steps_of : List Token → List Step
-steps_of = steps_from line
+-- The numbers of a proof's characters, 32 bytes at a time: a short text may be taken apart from its head. That halves
+-- the memory of `fast_codes`. A character that a piece cuts is lost, so text that is not ASCII may be misread.
+unfoldable pub codes_onto : String → List ℕ → List ℕ
+codes_onto []ˢ xs = xs
+codes_onto (c ∷ˢ s) xs = code c ∷ codes_onto s xs
+
+unfoldable pub pieces : ℕ → String → ℕ → List ℕ
+pieces zero s i = []
+pieces (suc f) s i = codes_onto (slice s i (i + 32)) (pieces f s (i + 32))
+
+unfoldable pub read_proof : String → List Step
+read_proof s = steps_from line (tokens (pieces (suc (len s / 32)) s 0))
+
+-- all that is computed with here
+pub unfolding PROOFS = (reversed, on_token, at_file_end, steps_from, codes_onto, pieces, read_proof)

@@ -1,7 +1,7 @@
 -- From a file's text to tokens, for formulas and proofs alike.
 from Prim.Native.Char use Char, code, len_utf8
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
-from Prim.Native.String use String, char_at, len, [] as []ˢ, ◌++◌ as ◌++ˢ◌, ◌∷◌ as ◌∷ˢ◌
+from Prim.Native.String use String, [] as []ˢ, char_at, len, ◌++◌ as ◌++ˢ◌, ◌∷◌ as ◌∷ˢ◌
 use Prim.Native.String.append
 use Prim.Native.String.len as len-clauses
 from batalgaa.Spec use Lit, neg, pos
@@ -21,15 +21,15 @@ codes (c ∷ˢ s) = code c ∷ codes s
 unfoldable pub codes_from : ℕ → String → ℕ → List ℕ
 codes_from zero s i = []
 codes_from (suc f) s i =
-    cond (ltb i (len s)) (code (char_at s i) ∷ codes_from f s (i + len_utf8 (char_at s i))) []
+    cond (ltb i (len s)) (let c = char_at s i in code c ∷ codes_from f s (i + len_utf8 c)) []
 
 unfoldable pub fast_codes : String → List ℕ
 fast_codes s = codes_from (len s) s 0
 
 pub data Token : Type 0 where
-  stop : Token                  -- the number 0
-  lit : Lit → Token             -- another number: `lit (pos n)` is n + 1, and `lit (neg n)` is -(n + 1)
-  char : ℕ → Token              -- a character that belongs to no number
+  stop : Token  -- the number 0
+  lit : Lit → Token  -- another number: `lit (pos n)` is n + 1, and `lit (neg n)` is -(n + 1)
+  char : ℕ → Token  -- a character that belongs to no number
 
 pub data Kind : Type 0 where
   digit : ℕ → Kind
@@ -39,8 +39,8 @@ pub data Kind : Type 0 where
 unfoldable pub kind : ℕ → Kind
 kind x =
     cond (ltb x 48)
-      (cond (eqb x 32) space
-        (cond (eqb x 10) newline
+      (cond (eqb x 32) space (
+        cond (eqb x 10) newline
           (cond (eqb x 45) minus (cond (eqb x 13) space (cond (eqb x 9) space (other x))))))
       (cond (ltb x 58) (digit (x - 48)) (cond (eqb x 99) letter_c (other x)))
 
@@ -84,15 +84,18 @@ unfoldable pub at_end : Mode → List Token
 at_end start = []
 at_end gap = []
 at_end comment = []
-at_end sign = char 45 ∷ []
-at_end (number s a) = token s a ∷ []
+at_end sign = [ char 45 ]
+at_end (number s a) = [ token s a ]
 
 unfoldable pub lex : Mode → List ℕ → List Token
 lex m [] = at_end m
-lex m (x ∷ xs) = on m (kind x) (λ m'. lex m' xs)
+lex m (x ∷ xs) = on m (kind x) λ m'. lex m' xs
 
 unfoldable pub tokens : List ℕ → List Token
 tokens = lex start
+
+-- all that is computed with here
+pub unfolding READING = (codes, codes_from, fast_codes, kind, token, on, at_end, lex, tokens)
 
 -- `fast_codes` is `codes`.
 walk : (u v : String) (f : ℕ) → len v ≤ f → codes_from f (u ++ˢ v) (len u) ≡ codes v
@@ -105,16 +108,23 @@ walk u []ˢ (suc f) h = rw past refl
 walk u (c ∷ˢ v) zero h = absurd (omega (len-clauses.cons c v, (len_utf8-pos c).1))
 walk u (c ∷ˢ v) (suc f) h =
     rw (inside, char_at_begin u c v)
-      (ap (λ r. code c ∷ r) (ap₂ (codes_from f) (sym joined) (sym place) ∙ walk (u ++ˢ one) v f room))
+      (ap (λ r. code c ∷ r)
+        (ap₂ (codes_from f) (sym joined) (sym place) ∙ walk (u ++ˢ one) v f room))
   where
     inside : ltb (len u) (len (u ++ˢ (c ∷ˢ v))) ≡ true
     inside = rw (len-append, len-clauses.cons, (len_utf8-pos c).1) grind
+
     one : String
     one = c ∷ˢ []ˢ
+
     joined : (u ++ˢ one) ++ˢ v ≡ u ++ˢ (c ∷ˢ v)
-    joined = append_assoc u one v ∙ ap (λ r. u ++ˢ r) (append.cons c []ˢ v ∙ ap (λ r. c ∷ˢ r) (append.nil v))
+    joined =
+        append_assoc u one v
+        ∙ ap (λ r. u ++ˢ r) (append.cons c []ˢ v ∙ ap (λ r. c ∷ˢ r) (append.nil v))
+
     place : len (u ++ˢ one) ≡ len u + len_utf8 c
     place = rw (len-append, len-clauses.cons, len-clauses.nil) omega
+
     room : len v ≤ f
     room = omega (h, len-clauses.cons c v, (len_utf8-pos c).1)
 

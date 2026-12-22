@@ -60,18 +60,22 @@ delete (k ∷ ks) s = delete ks (put DEPTH k none s)
 -- Unit propagation along a list of hints. The state is a set of literals assumed to be true: `yea` holds the variables
 -- assumed true, and `nay` those assumed false.
 pub data Outcome : Type 0 where
-  conflict : Outcome            -- a clause has no literal left: the assumptions contradict the store
-  open_at : ℕ → ℕ → Outcome     -- the hints are used up, and these are the assumptions now
-  stuck : Outcome               -- a hint names no clause, or one with two literals left or more
+  conflict : Outcome  -- a clause has no literal left: the assumptions contradict the store
+  open_at : ℕ → ℕ → Outcome  -- the hints are used up, and these are the assumptions now
+  stuck : Outcome  -- a hint names no clause, or one with two literals left or more
 
 -- What becomes of a clause whose literals are `p` and `n` once the false ones are gone. A number `suc m` has a
 -- single binary digit just if it shares none with m.
 unfoldable pub settle : ℕ → ℕ → (ℕ → ℕ → Outcome) → ℕ → ℕ → Outcome
 settle zero zero k yea nay = conflict
-settle (suc m) zero k yea nay =
-    elim (bit_and (suc m) m) [ zero ↦ k (bit_or yea (suc m)) nay | suc _ ↦ stuck ]
-settle zero (suc m) k yea nay =
-    elim (bit_and (suc m) m) [ zero ↦ k yea (bit_or nay (suc m)) | suc _ ↦ stuck ]
+settle (suc m) zero k yea nay = elim (bit_and (suc m) m) [
+  | zero ↦ k (bit_or yea (suc m)) nay
+  | suc _ ↦ stuck
+]
+settle zero (suc m) k yea nay = elim (bit_and (suc m) m) [
+  | zero ↦ k yea (bit_or nay (suc m))
+  | suc _ ↦ stuck
+]
 settle (suc _) (suc _) k yea nay = stuck
 
 unfoldable pub resolve : Option Lits → (ℕ → ℕ → Outcome) → ℕ → ℕ → Outcome
@@ -122,22 +126,22 @@ and_then (some c) test = test c
 unfoldable pub check_rat : Store → Lit → ℕ → ℕ → List (ℕ × List ℕ) → Store → Bool
 check_rat s l yea nay [] rest = all_lack l rest
 check_rat s l yea nay ((k, hs) ∷ more) rest =
-    and_then (find DEPTH k rest) λ c.
-      refute s hs (strike l c) yea nay && check_rat s l yea nay more (put DEPTH k none rest)
+    and_then (find DEPTH k rest)
+      λ c. refute s hs (strike l c) yea nay && check_rat s l yea nay more (put DEPTH k none rest)
 
 -- One line of an LRAT proof. `add k c hs rs` adds the clause c under the number k, with the hints hs and, for the RAT
 -- rule, a list rs of clause numbers with hints for each. `del ks` deletes the clauses numbered ks.
 pub data Step : Type 0 where
   add : ℕ → Clause → List ℕ → List (ℕ × List ℕ) → Step
   del : List ℕ → Step
-  garbage : Step                -- what the reader makes of a text that is no line of an LRAT proof
+  garbage : Step  -- what the reader makes of a text that is no line of an LRAT proof
 
 pub data Verdict : Type 0 where
-  verified : Verdict            -- the empty clause was derived
-  bad_step : ℕ → Verdict        -- the line that adds the clause of this number is wrong
-  unfinished : Verdict          -- each line is right, but none derives the empty clause
-  bad_formula : Verdict         -- the text of the formula is no DIMACS file that is accepted here
-  bad_proof : Verdict           -- the text of the proof is no LRAT file
+  verified : Verdict  -- the empty clause was derived
+  bad_step : ℕ → Verdict  -- the line that adds the clause of this number is wrong
+  unfinished : Verdict  -- each line is right, but none derives the empty clause
+  bad_formula : Verdict  -- the text of the formula is no DIMACS file that is accepted here
+  bad_proof : Verdict  -- the text of the proof is no LRAT file
 
 -- whether the clause c, of which the hints left `o`, may be added
 unfoldable pub allowed : Store → Clause → List (ℕ × List ℕ) → Outcome → Bool
@@ -170,3 +174,7 @@ load k (c ∷ f) s = load (suc k) f (put DEPTH k (some (lits_of c)) s)
 
 unfoldable pub check : Formula → List Step → Verdict
 check f steps = run steps (load 1 f leaf)
+
+-- all that is computed with here
+pub unfolding CHECKING = (insert, lits_of, DEPTH, find, put, delete, settle, resolve, propagate,
+    strike, lacks, all_lack, refute_from, refute, check_rat, allowed, allowed_by, run, load, check)

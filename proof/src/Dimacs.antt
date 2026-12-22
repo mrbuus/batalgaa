@@ -1,7 +1,9 @@
 -- The DIMACS format: a reader, a printer, and the proof that the reader takes back what the printer wrote.
 from Prim.Native.Nat use max, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from batalgaa.Spec use Clause, Formula, Lit, neg, pos
-from batalgaa.Text use Mode, Token, at_end, char, digit, gap, kind, lex, lit, newline, number, on, sign, space, start, stop, token, tokens
+from batalgaa.Text use
+    Mode, Token, at_end, char, digit, gap, kind, lex, lit, newline, number, on, sign, space, start,
+    stop, token, tokens
 from native.Bool use eqb, ltb
 from native.List use length
 from std.Bool use Bool, cond, false, true, ◌&&◌
@@ -65,3 +67,187 @@ formula_of _ = none
 
 unfoldable pub parse : List ℕ → Option Formula
 parse xs = formula_of (tokens xs)
+
+-- ------------------------------------------------------------------ the printer
+
+-- `digits f n rest` is n in decimal, before `rest`, for n ≤ f.
+unfoldable pub digits : ℕ → ℕ → List ℕ → List ℕ
+digits zero n rest = (48 + n) ∷ rest
+digits (suc f) n rest = cond (ltb n 10) ((48 + n) ∷ rest) (digits f (n / 10) ((48 + n % 10) ∷ rest))
+
+unfoldable pub decimal : ℕ → List ℕ → List ℕ
+decimal n = digits n n
+
+unfoldable pub print_lit : Lit → List ℕ → List ℕ
+print_lit (pos v) rest = decimal (suc v) (32 ∷ rest)
+print_lit (neg v) rest = 45 ∷ decimal (suc v) (32 ∷ rest)
+
+unfoldable pub print_clause : Clause → List ℕ → List ℕ
+print_clause [] rest = 48 ∷ 10 ∷ rest
+print_clause (l ∷ c) rest = print_lit l (print_clause c rest)
+
+unfoldable pub print_clauses : Formula → List ℕ
+print_clauses [] = []
+print_clauses (c ∷ f) = print_clause c (print_clauses f)
+
+-- A formula as a DIMACS file: the line `p cnf VARIABLES CLAUSES`, and a line for each clause.
+unfoldable pub print : Formula → List ℕ
+print f =
+    112
+    ∷ 32
+    ∷ 99
+    ∷ 110
+    ∷ 102
+    ∷ 32
+    ∷ decimal (bound f) (32 ∷ decimal (length f) (10 ∷ print_clauses f))
+
+-- ------------------------------------------------------------------ the reader takes back what the printer wrote
+
+kind-digit : (d : ℕ) → d < 10 → kind (48 + d) ≡ digit d
+unfolding kind
+kind-digit d h = grind
+
+-- where a number may begin: at the beginning of a line, or between two tokens
+abbrev fresh : Bool → Mode
+fresh true = start
+fresh false = gap
+
+lex-first : (b : Bool) (d : ℕ)
+    → d < 10
+    → (r : List ℕ) → lex (fresh b) ((48 + d) ∷ r) ≡ lex (number false d) r
+unfolding lex on
+lex-first true d h r = rw (kind-digit d h) refl
+lex-first false d h r = rw (kind-digit d h) refl
+
+lex-signed : (d : ℕ) → d < 10 → (r : List ℕ) → lex sign ((48 + d) ∷ r) ≡ lex (number true d) r
+unfolding lex on
+lex-signed d h r = rw (kind-digit d h) refl
+
+lex-next : (s : Bool) (a d : ℕ)
+    → d < 10
+    → (r : List ℕ) → lex (number s a) ((48 + d) ∷ r) ≡ lex (number s (a * 10 + d)) r
+unfolding lex on
+lex-next s a d h r = rw (kind-digit d h) refl
+
+lex-digits : (s : Bool) (m : Mode)
+    → ((d : ℕ) → d < 10 → (r : List ℕ) → lex m ((48 + d) ∷ r) ≡ lex (number s d) r)
+    → (f n : ℕ) (r : List ℕ) → n ≤ f
+    → lex m (digits f n r) ≡ lex (number s n) r
+unfolding digits
+lex-digits s m first zero n r h = first n omega r
+lex-digits s m first (suc f) n r h =
+    go (ltb n 10) refl (lex-digits s m first f (n / 10) ((48 + n % 10) ∷ r))
+  where
+    go : (b : Bool)
+        → ltb n 10 ≡ b
+        → (n / 10 ≤ f
+            → lex m (digits f (n / 10) ((48 + n % 10) ∷ r))
+              ≡ lex (number s (n / 10)) ((48 + n % 10) ∷ r))
+        → lex m (cond b ((48 + n) ∷ r) (digits f (n / 10) ((48 + n % 10) ∷ r))) ≡ lex (number s n) r
+    go true q ih = first n grind r
+    go false q ih =
+        let big : 10 ≤ n = grind in
+        ih omega ∙ lex-next s (n / 10) (n % 10) omega r ∙ ap (λ k. lex (number s k) r) omega
+
+lex-decimal : (b : Bool) (n : ℕ) (r : List ℕ) → lex (fresh b) (decimal n r) ≡ lex (number false n) r
+unfolding decimal
+lex-decimal b n r = lex-digits false (fresh b) (lex-first b) n n r omega
+
+lex-minus : (b : Bool) (r : List ℕ) → lex (fresh b) (45 ∷ r) ≡ lex sign r
+unfolding lex on kind
+lex-minus true r = refl
+lex-minus false r = refl
+
+lex-lit : (b : Bool) (l : Lit) (r : List ℕ) → lex (fresh b) (print_lit l r) ≡ lit l ∷ lex gap r
+unfolding print_lit decimal
+lex-lit b (pos v) r = lex-decimal b (suc v) (32 ∷ r) ∙ unfold lex on kind token in refl
+lex-lit b (neg v) r =
+    lex-minus b (decimal (suc v) (32 ∷ r))
+    ∙ lex-digits true sign lex-signed (suc v) (suc v) (32 ∷ r) omega
+    ∙ unfold lex on kind token in refl
+
+tokens_of : Clause → List Token → List Token
+tokens_of [] ts = stop ∷ ts
+tokens_of (l ∷ c) ts = lit l ∷ tokens_of c ts
+
+lex-clause : (b : Bool) (c : Clause) (r : List ℕ)
+    → lex (fresh b) (print_clause c r) ≡ tokens_of c (lex start r)
+unfolding print_clause tokens_of
+lex-clause true [] r = unfold lex on kind token in refl
+lex-clause false [] r = unfold lex on kind token in refl
+lex-clause b (l ∷ c) r =
+    lex-lit b l (print_clause c r) ∙ ap (λ ts. lit l ∷ ts) (lex-clause false c r)
+
+clauses-clause : (c : Clause) (ts : List Token) (f : Formula)
+    → clauses ts ≡ some f
+    → clauses (tokens_of c ts) ≡ some (c ∷ f)
+unfolding clauses tokens_of
+clauses-clause [] ts f e = rw e unfold end in refl
+clauses-clause (l ∷ c) ts f e = rw (clauses-clause c ts f e) unfold join in refl
+
+clauses-print : (f : Formula) → clauses (lex start (print_clauses f)) ≡ some f
+unfolding print_clauses
+clauses-print [] = unfold clauses lex at_end in refl
+clauses-print (c ∷ f) =
+    ap clauses (lex-clause true c (print_clauses f)) ∙ clauses-clause c _ f (clauses-print f)
+
+number_of-token : (n : ℕ) → number_of (token false n) ≡ some n
+unfolding number_of token
+number_of-token zero = refl
+number_of-token (suc n) = refl
+
+not-below : (n : ℕ) → ltb n n ≡ false
+not-below n = grind
+
+same : (n : ℕ) → eqb n n ≡ true
+same n = grind
+
+agree_self : (f : Formula) → agree (bound f) (length f) (some f) ≡ some f
+unfolding agree
+agree_self f = rw (not-below (bound f), same (length f)) refl
+
+tokens-print : (f : Formula)
+    → tokens (print f)
+      ≡ char 112
+        ∷ char 99
+        ∷ char 110
+        ∷ char 102
+        ∷ token false (bound f)
+        ∷ token false (length f)
+        ∷ lex start (print_clauses f)
+unfolding tokens print
+tokens-print f =
+    head
+    ∙ ap (λ ts. char 112 ∷ char 99 ∷ char 110 ∷ char 102 ∷ ts)
+        (lex-decimal false (bound f) (32 ∷ after)
+          ∙ space-ends
+          ∙ ap (λ ts. token false (bound f) ∷ ts)
+              (lex-decimal false (length f) (10 ∷ print_clauses f) ∙ line-ends))
+  where
+    after : List ℕ
+    after = decimal (length f) (10 ∷ print_clauses f)
+
+    head :
+        lex start (112 ∷ 32 ∷ 99 ∷ 110 ∷ 102 ∷ 32 ∷ decimal (bound f) (32 ∷ after))
+        ≡ char 112 ∷ char 99 ∷ char 110 ∷ char 102 ∷ lex gap (decimal (bound f) (32 ∷ after))
+    head = unfold lex on kind in refl
+
+    space-ends : lex (number false (bound f)) (32 ∷ after) ≡ token false (bound f) ∷ lex gap after
+    space-ends = unfold lex on kind in refl
+
+    line-ends :
+        lex (number false (length f)) (10 ∷ print_clauses f)
+        ≡ token false (length f) ∷ lex start (print_clauses f)
+    line-ends = unfold lex on kind in refl
+
+-- The reader is right about what the printer writes, whatever the formula is.
+pub parse-print : (f : Formula) → parse (print f) ≡ some f
+unfolding parse formula_of is_header
+parse-print f =
+    ap formula_of (tokens-print f)
+    ∙ rw (number_of-token (bound f), number_of-token (length f), clauses-print f)
+        unfold sized in agree_self f
+
+-- all that is computed with here
+pub unfolding FORMULAS = (join, end, clauses, above, clause_bound, bound, agree, number_of, sized,
+    is_header, formula_of, parse)
