@@ -99,7 +99,16 @@ You do not have to trust the solver, the checker's code, the LRAT reader or the 
 
 ## Speed
 
-BENCH
+On a shared virtual machine with 4 cores at 2.30 GHz and 16 GiB, one run each, with 4 GiB for the check:
+
+| Formula | Proof | Batalgaa | With both kernels | Plain Python | `lrat-check` (C) |
+|---|---|---|---|---|---|
+| random 3-SAT, 200 variables | 1.58 MB | 6.27 s, 712 MB | 12.61 s | 0.31 s | 0.06 s |
+| pigeonhole, 8 holes | 7.09 MB | 17.11 s, 2321 MB | 39.25 s | 1.38 s | 0.18 s |
+| random 3-SAT, 250 variables | 10.16 MB | 28.97 s, 3407 MB | 62.09 s | 2.23 s | 0.24 s |
+| random 3-SAT, 255 variables | 20.80 MB | undecided, limit met | undecided, limit met | 4.15 s | 0.51 s |
+
+So on large proofs it is about 100 times slower than unverified C, and 4 GiB is enough for proofs of about 10 MB.
 
 Full table: [docs/benchmarks.md](docs/benchmarks.md), by `scripts/bench.py`. This is a checker for small and medium
 proofs whose answer has to be right. For large ones, a verified checker that is compiled, such as `cake_lpr`, is the
@@ -124,7 +133,8 @@ right tool.
 - It is proved that what is accepted is right, not that every right proof is accepted.
 - A set of literals takes one bit for each variable up to its largest, so formulas with very many variables cost more
   than they would with lists.
-- **No Rattle version.** RATTLE
+- **No Rattle version.** By its README, Rattle's compiler takes 32 GiB to bootstrap, so it could not be built on the
+  machine used here. [docs/experience.md](docs/experience.md#rattle) says how far the smaller way got.
 
 ## Files
 

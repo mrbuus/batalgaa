@@ -83,4 +83,22 @@ theorem `verify_sound` says that Batalgaa has no such corner.
 
 ## Rattle
 
-RATTLESECTION
+There is no Rattle version of the checker, because Rattle's compiler could not be used here. Its README asks for 32 GiB
+of memory and 4 to 6 hours on 12 cores to bootstrap it, and this machine has less than half of that memory. So the
+language was read about and not used, and these notes say nothing on how it is to program or to prove in it.
+
+There is a smaller way, `reference/stage0/stage0.sh --unproved`, which compiles source with nothing but AnTT. It was
+tried with Rattle's `core` library and a `main` that returns 42, with one job:
+
+| Step | Result |
+|---|---|
+| Check of the backend's proof | passed, in about 2 minutes, with 1.2 GB |
+| Parsing of `core` and `main` | passed, 61 batches |
+| Names of `core` and `main` | passed, in about 8 minutes; the highest use of memory was 3.7 GB |
+| Lowering to MIR | 412 of 543 batches in 18 minutes, then stopped |
+| Machine code | not reached |
+
+The run was stopped because the time set aside for it was over, and not because anything failed. No Rattle program has
+been run here. A program that needs `std` is out of reach on this machine: the documentation says that resolving its
+names takes 17 GB. And what comes out is unproved, as the option's name says, so it would not have been a verified
+checker in any case.

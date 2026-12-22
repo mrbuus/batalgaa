@@ -20,7 +20,8 @@ FORMULAS = {
     "random 3-SAT, 150 variables": random_3sat(150, 700, 1),
     "random 3-SAT, 200 variables": random_3sat(200, 920, 1),
     "random 3-SAT, 230 variables": random_3sat(230, 1060, 1),
-    "random 3-SAT, 250 variables": random_3sat(250, 1150, 1),
+    "random 3-SAT, 250 variables": random_3sat(250, 1125, 2),
+    "random 3-SAT, 255 variables": random_3sat(255, 1173, 1),
     "pigeonhole, 7 holes": pigeonhole(7),
     "pigeonhole, 8 holes": pigeonhole(8),
     "parity, 20 variables": parity(20, 1),
@@ -93,6 +94,7 @@ def main():
 Written by `scripts/bench.py`, one run each. Time is wall-clock time, and memory the peak of the largest process.
 Every proof is by CaDiCaL 3.0.1 (`--lrat --no-binary`), and every checker reads the same file.
 Batalgaa may take 4 GiB: "undecided" means that this was not enough.
+Other programs may have been running, so small differences mean nothing.
 
 Machine: {machine()}
 
