@@ -2,14 +2,14 @@
 from Prim.Native.Nat use max, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from batalgaa.Spec use Clause, Formula, Lit, neg, pos
 from batalgaa.Text use
-    Mode, Token, at_end, char, digit, gap, kind, lex, lit, newline, number, on, sign, space, start,
-    stop, token, tokens
+    Mode, Token, at_end, char, digit, gap, kind, lex, lit, number, on, sign, start, stop, token,
+    tokens
 from native.Bool use eqb, ltb
 from native.List use length
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 -- A literal joins the clause that begins behind it. There is none if the file ends without a 0.
 unfoldable pub join : Lit → Option Formula → Option Formula

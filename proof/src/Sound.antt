@@ -6,23 +6,22 @@
 -- hints alone holds wherever the store does. For a clause added by the RAT rule the assignment may have to change: `flip`
 -- makes the pivot true, and `rat_sound` shows that the rest of the store survives that. So "some assignment satisfies
 -- the store" is kept by every step, and the empty clause ends it.
-from Prim.Native.Nat use
-    bit_and, bit_or, bit_xor, log2, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use bit_and, bit_or, log2, suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from batalgaa.Checker use
-    DEPTH, Lits, Outcome, Step, Store, Verdict, add, all_lack, allowed, allowed_by, and_then,
-    bad_step, branch, check, check_rat, conflict, del, delete, find, garbage, go_on, insert,
-    is_conflict, lacks, leaf, lits, lits_of, load, node, open_at, propagate, put, refute,
-    refute_from, resolve, run, settle, strike, stuck, unfinished, verified, without
+    DEPTH, Lits, Outcome, Step, Store, add, all_lack, allowed, allowed_by, and_then, branch, check,
+    check_rat, conflict, del, delete, find, garbage, go_on, insert, is_conflict, lacks, leaf, lits,
+    lits_of, load, node, open_at, propagate, put, refute, refute_from, resolve, run, settle, strike,
+    stuck, verified, without
 from batalgaa.Spec use
     Assignment, Clause, Formula, Lit, Unsat, clause_true, formula_true, lit_true, neg, pos
 from native.Bits use
     digit_laws, log2_self-le, lt-log2_self, lt-two-pow_self, test_bit, test_bit-bit_and,
     test_bit-bit_or, test_bit-two-pow, test_bit_def, test_bit_of_lt-two-pow, two-pow-le-two-pow,
     zero-test_bit
-from native.Bool use eqb, leb, ltb
+from native.Bool use eqb
 from native.Decide use dec_lt, ℕ_discrete
 from native.Nat use le_trans
-from std.Bool use Bool, cond, false, not, true, true≢false, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, not, true, true≢false, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ⊎_elim, ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some

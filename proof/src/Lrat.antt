@@ -4,7 +4,7 @@ from Prim.Native.Char use code
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌
 from Prim.Native.String use String, [] as []ˢ, len, slice, ◌∷◌ as ◌∷ˢ◌
 from batalgaa.Checker use Step, add, del, garbage
-from batalgaa.Spec use Clause, Lit, neg, pos
+from batalgaa.Spec use Clause, neg, pos
 from batalgaa.Text use Token, char, lit, stop, tokens
 from native.Bool use eqb
 from std.Bool use cond

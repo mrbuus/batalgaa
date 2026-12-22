@@ -1,6 +1,6 @@
 -- From a file's text to tokens, for formulas and proofs alike.
-from Prim.Native.Char use Char, code, len_utf8
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Prim.Native.Char use code, len_utf8
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Prim.Native.String use String, [] as []ˢ, char_at, len, ◌++◌ as ◌++ˢ◌, ◌∷◌ as ◌∷ˢ◌
 use Prim.Native.String.append
 use Prim.Native.String.len as len-clauses
